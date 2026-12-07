@@ -1,0 +1,53 @@
+---
+title: ConTeXt Studio
+description: A turnkey publishing studio, template designer, CLI, and MCP server for deterministic ConTeXt LMTX typesetting.
+template: splash
+hero:
+  tagline: Write structured books, design reusable ConTeXt LMTX templates, switch editions with conditional tags, and build print-ready PDFs in a single calm studio.
+  image:
+    file: ../../assets/logo.svg
+  actions:
+    - text: Quick Start & Install
+      link: /ConTeXt-Studio/getting-started/installation/
+      icon: right-arrow
+    - text: 5-Minute Studio Tour
+      link: /ConTeXt-Studio/getting-started/quickstart/
+      icon: open-book
+      variant: minimal
+    - text: View on GitHub
+      link: https://github.com/seyalco/ConTeXt-Studio
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from "@astrojs/starlight/components";
+
+## Ready the Moment You Open It
+
+Install **ConTeXt Studio** in one command and land directly inside a rich, pre-loaded **Editorial Field Guide** showcase — complete with live chapters, nested sections, callout cards, mathematical formulas, generative MetaPost vector diagrams, organized figures, footnote citations, and an **instant pre-compiled PDF preview** right beside the editor.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/seyalco/ConTeXt-Studio/main/scripts/install.sh | bash
+~/.local/bin/context-studio --open
+```
+
+<CardGrid stagger>
+  <Card title="Content & Design Separation" icon="document">
+    Authors write in a clean ProseMirror desk (`section/<lang>/`) using only the semantic blocks their template defines — never wrestling with raw TeX preamble boilerplate.
+  </Card>
+  <Card title="Template Studio & Reusable Blocks" icon="setting">
+    Define custom text cards, equations, symbols, MetaPost vector art, custom cover variables, and A5/A4/custom-mm output profiles in one visual stage builder (`setups/`).
+  </Card>
+  <Card title="Conditional Compile Tags" icon="random">
+    Combine categories like **Theme**, **Edition**, **Language**, and **Output** using AdvancedKit's deterministic `AND` / most-specific / explicit-conflict tag contract.
+  </Card>
+  <Card title="Multilingual & Persian RTL" icon="translate">
+    Maintain independent English (`LTR`) and Persian (`RTL`) page outlines within one book, complete with AdvancedKit variable-font shaping, bidi rules, and color-emoji fallback.
+  </Card>
+  <Card title="Sandboxed LMTX Compilation" icon="approve-check-circle">
+    Every build runs inside an isolated network-free Bubblewrap or container boundary with live log streaming, one-click build cancellation, and clickable `file:line` error navigation.
+  </Card>
+  <Card title="CLI (--json) & Stdio MCP Server" icon="rocket">
+    Automate builds in CI or connect Claude, Cursor, and AI coding agents via `context-studio mcp` with `propose -> diff -> apply` revision-checked safety.
+  </Card>
+</CardGrid>

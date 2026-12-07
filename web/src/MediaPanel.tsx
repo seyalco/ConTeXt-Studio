@@ -1,77 +1,125 @@
 import { apiURL } from "./api";
 import { useState } from "react";
 import type { Asset } from "./types";
+
 export function MediaPanel({
   assets,
+  totalCount,
+  totalBytes,
+  usedIDs,
   onUpload,
+  onDelete,
   onInsert,
   onError,
 }: {
   assets: Asset[];
+  totalCount?: number;
+  totalBytes?: number;
+  usedIDs?: Set<string>;
   onUpload: (file: File) => Promise<void>;
+  onDelete?: (id: string) => Promise<void>;
   onInsert: (asset: Asset, caption: string, width: number) => void;
   onError: (message: string) => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [selected, setSelected] = useState("");
   const [caption, setCaption] = useState("");
   const [width, setWidth] = useState(80);
+  const [query, setQuery] = useState("");
+
+  const filtered = assets.filter(
+    (a) =>
+      !query.trim() ||
+      a.name.toLowerCase().includes(query.trim().toLowerCase()) ||
+      a.id.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const asset = assets.find((a) => a.id === selected);
+  const selectedInUse = asset ? (usedIDs?.has(asset.id) ?? false) : false;
+  const countLabel = totalCount ?? assets.length;
+  const mbUsed = (
+    (totalBytes ?? assets.reduce((s, a) => s + a.size, 0)) /
+    (1024 * 1024)
+  ).toFixed(1);
+
   return (
     <div className="library-panel">
       <div className="library-heading">
         <div>
-          <h3>Images & media</h3>
+          <h3>Images &amp; media</h3>
           <p>
-            PNG or JPEG · up to 5 MiB per image. Original files are preserved.
+            PNG or JPEG · up to 5 MiB per image · {countLabel} / 100 files (
+            {mbUsed} / 50 MiB used).
           </p>
         </div>
-        <label className="button secondary upload-label">
-          {uploading ? "Uploading…" : "Upload image"}
-          <input
-            aria-label="Upload image"
-            type="file"
-            accept="image/png,image/jpeg"
-            disabled={uploading}
-            onChange={async (event) => {
-              const file = event.target.files?.[0];
-              if (!file) return;
-              setUploading(true);
-              try {
-                await onUpload(file);
-              } catch (error) {
-                onError(error instanceof Error ? error.message : String(error));
-              } finally {
-                setUploading(false);
-                event.target.value = "";
-              }
-            }}
-          />
-        </label>
+        <div className="library-actions">
+          {assets.length > 2 && (
+            <input
+              className="asset-search"
+              aria-label="Filter images"
+              placeholder="Filter images…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          )}
+          <label className="button secondary upload-label">
+            {uploading ? "Uploading…" : "Upload image"}
+            <input
+              aria-label="Upload image"
+              type="file"
+              accept="image/png,image/jpeg"
+              disabled={uploading}
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                setUploading(true);
+                try {
+                  await onUpload(file);
+                } catch (error) {
+                  onError(
+                    error instanceof Error ? error.message : String(error),
+                  );
+                } finally {
+                  setUploading(false);
+                  event.target.value = "";
+                }
+              }}
+            />
+          </label>
+        </div>
       </div>
-      {!assets.length && (
+
+      {!filtered.length && (
         <p className="empty">
-          Add an image to use it as a figure in your book.
+          {assets.length
+            ? "No images match your filter."
+            : "Add an image to use it as a figure in your book."}
         </p>
       )}
+
       <div className="asset-grid">
-        {assets.map((a) => (
-          <button
-            key={a.id}
-            className={`asset-card${a.id === selected ? " selected" : ""}`}
-            onClick={() => {
-              setSelected(a.id);
-              setCaption(a.name);
-            }}
-          >
-            <img src={apiURL(`/api/assets/${a.id}`)} alt="" />
-            <strong dir="auto">{a.name}</strong>
-            <small>
-              {a.width} × {a.height} · {Math.ceil(a.size / 1024)} KiB
-            </small>
-          </button>
-        ))}
+        {filtered.map((a) => {
+          const inUse = usedIDs?.has(a.id) ?? false;
+          return (
+            <button
+              key={a.id}
+              className={`asset-card${a.id === selected ? " selected" : ""}`}
+              onClick={() => {
+                setSelected(a.id);
+                setCaption(a.name);
+              }}
+            >
+              <img src={apiURL(`/api/assets/${a.id}`)} alt="" />
+              <strong dir="auto">{a.name}</strong>
+              <small>
+                {a.width} × {a.height} · {Math.ceil(a.size / 1024)} KiB
+                {inUse ? " · In use" : ""}
+              </small>
+            </button>
+          );
+        })}
       </div>
+
       {asset && (
         <div className="insertion-form">
           <label>
@@ -90,19 +138,42 @@ export function MediaPanel({
               value={width}
               onChange={(e) => setWidth(Number(e.target.value))}
             >
-              {[25, 50, 80, 100].map((n) => (
+              {[25, 50, 80, 90, 100].map((n) => (
                 <option key={n} value={n}>
                   {n}%
                 </option>
               ))}
             </select>
           </label>
-          <button
-            className="button primary"
-            onClick={() => onInsert(asset, caption, width)}
-          >
-            Insert figure in book
-          </button>
+          <div className="actions">
+            <button
+              className="button primary"
+              onClick={() => onInsert(asset, caption, width)}
+            >
+              Insert figure in book
+            </button>
+            {onDelete && !selectedInUse && (
+              <button
+                type="button"
+                className="button secondary danger-outline"
+                aria-label="Remove selected image"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  try {
+                    await onDelete(asset.id);
+                    setSelected("");
+                  } catch (err) {
+                    onError(err instanceof Error ? err.message : String(err));
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+              >
+                {deleting ? "Removing…" : "Remove unused image"}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

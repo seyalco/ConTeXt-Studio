@@ -1,6 +1,6 @@
 ---
 name: context-project-migration
-description: Convert a reviewed StarterKit, AdvancedKit or nonstandard ConTeXt project to ConTeXt Lab's standard layout while preserving content, language setup, resources and output variants. Use for migration planning or implementation; do not promise universal automatic import.
+description: Convert a reviewed StarterKit, AdvancedKit or nonstandard ConTeXt project to ConTeXt Studio's standard layout while preserving content, language setup, resources and output variants. Use for migration planning or implementation; do not promise universal automatic import.
 ---
 
 # Migrate into the standard project

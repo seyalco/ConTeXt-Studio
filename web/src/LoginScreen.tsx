@@ -118,7 +118,7 @@ export function LoginScreen({ children }: { children: ReactNode }) {
   return (
     <div className="auth-shell">
       <form className="panel stage-form auth-card" onSubmit={submit}>
-        <p className="eyebrow">ConTeXt Lab</p>
+        <p className="eyebrow">ConTeXt Studio</p>
         <h2>{settingUp ? "Create the administrator account" : "Sign in"}</h2>
         <p className="auth-hint">
           {settingUp

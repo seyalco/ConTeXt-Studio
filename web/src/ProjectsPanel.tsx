@@ -74,7 +74,7 @@ export function ProjectsPanel({
         <p className="helper">
           Each project keeps its own books, templates, resources and PDFs.
           Change the projects folder at startup with <code>--projects-dir</code>{" "}
-          or <code>CONTEXT_LAB_PROJECTS</code>.
+          or <code>CONTEXT_STUDIO_PROJECTS</code>.
         </p>
       </details>
       {!creating ? (

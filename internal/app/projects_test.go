@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 func TestProjectsMigrateOnceAndIsolateStores(t *testing.T) {

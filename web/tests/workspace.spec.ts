@@ -150,13 +150,14 @@ test("Language entries have independent pages and exported folders", async ({
   await page
     .getByRole("button", { name: "Export project", exact: true })
     .click();
-  expect((await download).suggestedFilename()).toBe("context-lab-project.zip");
+  expect((await download).suggestedFilename()).toBe("context-studio-project.zip");
 });
 
 test("Image and source insertion return to the current page without exposing setup", async ({
   page,
 }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "+ New book", exact: true }).click();
   await page
     .getByRole("navigation", { name: "Workspace", exact: true })
     .getByRole("button", { name: /Assets/ })
@@ -1339,7 +1340,7 @@ test("Project folders persist independently and switching saves the current proj
   const newWorkspace = await (
     await page.request.get(`/api/workspace?project=${id}`)
   ).json();
-  expect(newWorkspace.books[0].title).toBe("Welcome to ConTeXt Lab");
+  expect(newWorkspace.books[0].title).toBe("Welcome to ConTeXt Studio");
   // Same book ID/revision in separate tabs must still address different stores.
   newWorkspace.books[0].title = "Only in the new project";
   const saved = await page.request.put(`/api/workspace?project=${id}`, {

@@ -7,4 +7,9 @@
 !/web/dist/.gitkeep
 /web/test-results/
 /web/playwright-report/
+/site/node_modules/
+/site/dist/
+/site/.astro/
 *.pdf
+!/web/public/welcome.pdf
+!/web/public/welcome-cover.pdf

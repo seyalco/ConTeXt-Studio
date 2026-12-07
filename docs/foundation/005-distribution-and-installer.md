@@ -8,7 +8,7 @@
 
 1. **The primary distribution form is a single binary** with the embedded UI (no Node at runtime) — for local Linux and servers.
 2. **For Windows and macOS, distribution happens through docker/podman:** a multi-arch OCI image on GHCR + a sample `compose.yaml` + data in named volumes. Neither a separate GUI installer nor a signed native binary per OS.
-3. **The user never types long docker commands or flags.** A `context-lab setup` (interactive wizard inside the same binary) + a short bootstrap with a stable URL (`install.sh` / `install.ps1`) + a First-run page in the web UI. The user's command surface is **one short line**, not parameters.
+3. **The user never types long docker commands or flags.** A `context-studio setup` (interactive wizard inside the same binary) + a short bootstrap with a stable URL (`install.sh` / `install.ps1`) + a First-run page in the web UI. The user's command surface is **one short line**, not parameters.
 4. **`setup` is a TUI, not a GUI.** After installation, rich configuration (user/password, compiler, projects folder, backups) happens in the **web first-run wizard**.
 
 ## Why

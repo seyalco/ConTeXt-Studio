@@ -20,7 +20,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 const MaxFileBytes = 5 << 20
@@ -132,6 +132,79 @@ func (s *Store) Upload(name string, data []byte) (Asset, error) {
 	metadata, _ := json.Marshal(a)
 	if err = workspace.AtomicWrite(s.Root, a.ID+".json", metadata); err != nil {
 		_ = os.Remove(filepath.Join(s.Root, a.ID))
+		return Asset{}, err
+	}
+	return a, nil
+}
+
+// Seed writes a deterministic built-in asset into the store if it is not yet present.
+func (s *Store) Seed(id, name string, data []byte) error {
+	if !ValidID(id) {
+		return errors.New("invalid starter asset ID")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := os.Lstat(filepath.Join(s.Root, id+".json")); err == nil {
+		return nil
+	}
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "png" && format != "jpeg") {
+		return errors.New("invalid starter image")
+	}
+	mime := "image/png"
+	if format == "jpeg" {
+		mime = "image/jpeg"
+	}
+	a := Asset{ID: id, Name: name, MediaType: mime, Size: len(data), Width: cfg.Width, Height: cfg.Height}
+	if err = os.MkdirAll(s.Root, 0700); err != nil {
+		return err
+	}
+	if err = workspace.AtomicWrite(s.Root, a.ID, data); err != nil {
+		return err
+	}
+	metadata, _ := json.Marshal(a)
+	return workspace.AtomicWrite(s.Root, a.ID+".json", metadata)
+}
+
+// Delete removes an asset and its metadata file atomically.
+func (s *Store) Delete(id string) error {
+	if !ValidID(id) {
+		return os.ErrNotExist
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	metaPath := filepath.Join(s.Root, id+".json")
+	if _, err := os.Lstat(metaPath); err != nil {
+		return err
+	}
+	_ = os.Remove(metaPath)
+	_ = os.Remove(filepath.Join(s.Root, id))
+	return nil
+}
+
+// Rename updates the human-readable filename of an existing asset.
+func (s *Store) Rename(id, name string) (Asset, error) {
+	if !ValidID(id) {
+		return Asset{}, os.ErrNotExist
+	}
+	name = filepath.Base(strings.ReplaceAll(strings.TrimSpace(name), "\\", "/"))
+	if name == "" || name == "." || len(name) > 200 {
+		return Asset{}, errors.New("invalid asset name")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	metaPath := filepath.Join(s.Root, id+".json")
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return Asset{}, err
+	}
+	var a Asset
+	if err = json.Unmarshal(raw, &a); err != nil || a.ID != id {
+		return Asset{}, errors.New("invalid media metadata")
+	}
+	a.Name = name
+	updated, _ := json.Marshal(a)
+	if err = workspace.AtomicWrite(s.Root, a.ID+".json", updated); err != nil {
 		return Asset{}, err
 	}
 	return a, nil

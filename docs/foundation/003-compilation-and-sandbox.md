@@ -11,7 +11,7 @@
 3. The runner has three configurable modes and none of them are removed:
    - **`host-bwrap`** — local Linux install: LMTX inside Bubblewrap with read-only mounts, no network, resource limits (current behaviour).
    - **`direct-lmtx`** — when the program itself runs inside a container: **the container is the sandbox** (network cut, cgroup limits, read-only mounts) and no extra bwrap layer is needed.
-   - **`podman-image`** — a trusted local image via `CONTEXT_LAB_IMAGE`; it is never pulled automatically.
+   - **`podman-image`** — a trusted local image via `CONTEXT_STUDIO_IMAGE`; it is never pulled automatically.
 4. Modes are detected automatically (`/.dockerenv` or an explicit environment variable) plus explicit configuration in Build lab.
 
 ## Why
@@ -31,6 +31,6 @@
 
 ## Consequences
 
-- **Licensing:** ConTeXt/LMTX is GPLv3 and stays an **external runtime prerequisite** — never linked, never embedded; the default image ships without the compiler, and it comes via `CONTEXT_LAB_CONTEXT_ROOT` or a separate image. Full policy, including the optional aggregate bundle, in [009-licensing.md](009-licensing.md).
+- **Licensing:** ConTeXt/LMTX is GPLv3 and stays an **external runtime prerequisite** — never linked, never embedded; the default image ships without the compiler, and it comes via `CONTEXT_STUDIO_CONTEXT_ROOT` or a separate image. Full policy, including the optional aggregate bundle, in [009-licensing.md](009-licensing.md).
 - Tests must keep **two levels distinct:** the fake runner (fast, unit) versus the real engine (slow, e2e/local run). Neither may be reported as the other.
 - Any change to the build path must show the sandbox still holds: no network, resource caps, read-only mounts.

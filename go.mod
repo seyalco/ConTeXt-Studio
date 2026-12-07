@@ -1,4 +1,4 @@
-module github.com/seyalco/ConTeXt-Lab
+module github.com/seyalco/ConTeXt-Studio
 
 go 1.24.0
 

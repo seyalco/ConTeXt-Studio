@@ -16,9 +16,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/app"
-	"github.com/seyalco/ConTeXt-Lab/internal/build"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/app"
+	"github.com/seyalco/ConTeXt-Studio/internal/build"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 type fakeRunner struct {
@@ -39,7 +39,7 @@ func fixture(t *testing.T) (http.Handler, *fakeRunner) {
 		t.Fatal(err)
 	}
 	runner := &fakeRunner{}
-	return New(app.New(store, runner), fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>ConTeXt Lab</title>")}}, "127.0.0.1:3321", ""), runner
+	return New(app.New(store, runner), fstest.MapFS{"index.html": {Data: []byte("<!doctype html><title>ConTeXt Studio</title>")}}, "127.0.0.1:3321", ""), runner
 }
 func call(h http.Handler, method, path string, data []byte) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "http://127.0.0.1:3321"+path, bytes.NewReader(data))
@@ -123,7 +123,7 @@ func TestGuardsAndEmbeddedUI(t *testing.T) {
 		})
 	}
 	ui := call(h, "GET", "/", nil)
-	if ui.Code != 200 || !strings.Contains(ui.Body.String(), "ConTeXt Lab") {
+	if ui.Code != 200 || !strings.Contains(ui.Body.String(), "ConTeXt Studio") {
 		t.Fatal(ui.Body.String())
 	}
 	if ui.Header().Get("Content-Security-Policy") == "" {
@@ -214,7 +214,7 @@ func TestCompilerSetupAndSmokeCheck(t *testing.T) {
 	if got := call(h, "POST", "/api/compiler/test", nil); got.Code != 200 || !strings.Contains(got.Body.String(), `"success":true`) {
 		t.Fatal(got.Body.String())
 	}
-	if !strings.Contains(runner.source, "ConTeXt Lab compiler is ready") || strings.Contains(runner.source, "document.tex") {
+	if !strings.Contains(runner.source, "ConTeXt Studio compiler is ready") || strings.Contains(runner.source, "document.tex") {
 		t.Fatal("smoke test used arbitrary source")
 	}
 	runner.fail = true

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/app"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/app"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 const localOrigin = "http://127.0.0.1:3321"
@@ -205,9 +205,12 @@ func TestRolesAreEnforced(t *testing.T) {
 	}
 	viewer := extractSession(t, login)
 
-	// A viewer reads the workspace but cannot administer accounts.
+	// A viewer reads the workspace but cannot modify it or administer accounts.
 	if got := request(t, h, "GET", "/api/workspace", "", viewer); got.Code != 200 {
 		t.Fatalf("viewer workspace: %d", got.Code)
+	}
+	if got := request(t, h, "POST", "/api/build", `{"book_id":"welcome","revision":0}`, viewer); got.Code != http.StatusForbidden {
+		t.Fatalf("viewer triggered build: %d, want 403", got.Code)
 	}
 	if got := request(t, h, "GET", "/api/auth/users", "", viewer); got.Code != http.StatusForbidden {
 		t.Fatalf("viewer listed users: %d, want 403", got.Code)

@@ -10,12 +10,12 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/media"
+	"github.com/seyalco/ConTeXt-Studio/internal/media"
 	"strconv"
 	"strings"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/app"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/app"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 type Server struct {
@@ -39,18 +39,25 @@ func New(service *app.Service, assets fs.FS, authority, devOrigin string, opts .
 	mux.HandleFunc("GET /api/workspace", s.read)
 	mux.HandleFunc("PUT /api/workspace", s.save)
 	mux.HandleFunc("POST /api/build", s.compile)
+	mux.HandleFunc("GET /api/build/status", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.service.BuildStatus()) })
+	mux.HandleFunc("POST /api/build/cancel", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]bool{"cancelled": s.service.CancelBuild()})
+	})
 	mux.HandleFunc("GET /api/compiler", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.service.CompilerStatus(r.Context())) })
 	mux.HandleFunc("PUT /api/compiler", s.configureCompiler)
+	mux.HandleFunc("POST /api/compiler/install", s.installCompiler)
 	mux.HandleFunc("POST /api/compiler/test", s.testCompiler)
 	mux.HandleFunc("GET /api/source/{id}", s.source)
 	mux.HandleFunc("GET /api/pdf/{id}", s.pdf)
 	mux.HandleFunc("GET /api/assets", s.listAssets)
 	mux.HandleFunc("POST /api/assets", s.uploadAsset)
 	mux.HandleFunc("GET /api/assets/{id}", s.asset)
+	mux.HandleFunc("DELETE /api/assets/{id}", s.deleteAsset)
+	mux.HandleFunc("PATCH /api/assets/{id}", s.renameAsset)
 	mux.HandleFunc("GET /api/export/{id}", s.export)
 	mux.HandleFunc("GET /api/project/{id}", s.project)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]string{"status": "ok", "backend": "go", "version": "0.8.0"})
+		writeJSON(w, map[string]string{"status": "ok", "app": "context-studio", "backend": "go", "version": "1.0.0"})
 	})
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -291,6 +298,41 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", mime)
 	_, _ = w.Write(data)
 }
+func (s *Server) deleteAsset(w http.ResponseWriter, r *http.Request) {
+	err := s.service.DeleteAsset(r.PathValue("id"))
+	if errors.Is(err, os.ErrNotExist) {
+		http.Error(w, "Asset not found", http.StatusNotFound)
+		return
+	}
+	if errors.Is(err, app.ErrAssetInUse) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]bool{"deleted": true})
+}
+func (s *Server) renameAsset(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	asset, err := s.service.RenameAsset(r.PathValue("id"), req.Name)
+	if errors.Is(err, os.ErrNotExist) {
+		http.Error(w, "Asset not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, asset)
+}
 func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 	revision, err := strconv.ParseUint(r.URL.Query().Get("revision"), 10, 64)
 	if err != nil {
@@ -307,7 +349,7 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="context-lab-project.zip"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="context-studio-project.zip"`)
 	_, _ = w.Write(data)
 }
 
@@ -325,6 +367,9 @@ func (s *Server) project(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configureCompiler(w http.ResponseWriter, r *http.Request) {
+	if s.auth != nil && s.auth.Required && s.requireAdmin(w, r) == nil {
+		return
+	}
 	var req struct {
 		Root string `json:"root"`
 	}
@@ -337,6 +382,26 @@ func (s *Server) configureCompiler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, s.service.CompilerStatus(r.Context()))
+}
+func (s *Server) installCompiler(w http.ResponseWriter, r *http.Request) {
+	if s.auth != nil && s.auth.Required && s.requireAdmin(w, r) == nil {
+		return
+	}
+	var req struct {
+		Root string `json:"root"`
+	}
+	if r.ContentLength != 0 {
+		if err := decode(w, r, &req); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+	}
+	status, err := s.service.InstallCompiler(r.Context(), req.Root)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, status)
 }
 func (s *Server) testCompiler(w http.ResponseWriter, r *http.Request) {
 	result, err := s.service.TestCompiler(r.Context())

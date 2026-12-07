@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/auth"
+	"github.com/seyalco/ConTeXt-Studio/internal/auth"
 )
 
 // sessionCookie holds the raw session token. It is httpOnly so script cannot
@@ -98,6 +98,12 @@ func (a *Auth) require(next http.Handler) http.Handler {
 		user := a.identify(r)
 		if user == nil {
 			http.Error(w, "Sign in required", http.StatusUnauthorized)
+			return
+		}
+		// Viewers are read-only (docs/foundation/006-auth-and-remote-access.md):
+		// they may sign out or change their own password, never modify projects or run builds.
+		if user.Role == auth.RoleViewer && mutating(r.Method) && r.URL.Path != "/api/auth/logout" && r.URL.Path != "/api/auth/password" {
+			http.Error(w, "Viewer accounts are read-only", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))

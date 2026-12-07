@@ -1,0 +1,45 @@
+# Turnkey Docker / Podman Compose setup for ConTeXt Studio (Linux, macOS, Windows)
+#
+# Start:
+#   docker compose up -d
+#
+# Open http://127.0.0.1:3321
+# On first visit, create your administrator account, then click "Download & set up ConTeXt LMTX"
+# in Build studio (stored persistently in the `context-studio-lmtx` volume).
+
+services:
+  studio:
+    build:
+      context: .
+      dockerfile: Containerfile
+      target: studio
+    image: ghcr.io/seyalco/context-studio:latest
+    container_name: context-studio
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3321:3321"
+    environment:
+      CONTEXT_STUDIO_BIND: "0.0.0.0"
+      CONTEXT_STUDIO_PORT: "3321"
+      CONTEXT_STUDIO_PROJECTS: "/data/projects"
+      CONTEXT_STUDIO_CONTEXT_ROOT: "/data/lmtx"
+      CONTEXT_STUDIO_RUNNER: "direct"
+      # Uncomment when serving behind an HTTPS reverse proxy (Caddy/Nginx):
+      # CONTEXT_STUDIO_HOST: "studio.example.com"
+      # CONTEXT_STUDIO_TLS: "1"
+    volumes:
+      - context-studio-projects:/data/projects
+      - context-studio-lmtx:/data/lmtx
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+
+volumes:
+  context-studio-projects:
+  context-studio-lmtx:

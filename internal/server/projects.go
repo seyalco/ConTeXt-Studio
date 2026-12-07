@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"sync"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/app"
+	"github.com/seyalco/ConTeXt-Studio/internal/app"
 )
 
 // NewProjects keeps every API request pinned to its URL's project. Old clients

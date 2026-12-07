@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/build"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/build"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 type blockingRunner struct {
@@ -313,4 +313,48 @@ type outputFixtureRunner struct{}
 
 func (*outputFixtureRunner) Build(_ context.Context, _ build.Input) (build.Result, error) {
 	return build.Result{Success: true, PDF: []byte("%PDF-new")}, nil
+}
+
+func TestDeleteAndRenameAssetChecksUsage(t *testing.T) {
+	store, err := workspace.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(store, &captureRunner{})
+	var encoded bytes.Buffer
+	if err = png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	used, err := s.UploadAsset("used.png", encoded.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unused, err := s.UploadAsset("unused.png", encoded.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := s.Workspace()
+	w.Books[0].Entries[0].Sections[0].Document.Content = append(
+		w.Books[0].Entries[0].Sections[0].Document.Content,
+		workspace.Node{Type: "figure", Attrs: &workspace.Attributes{AssetID: used.ID, Width: 80}},
+	)
+	w.Templates[0].Folders = []workspace.AssetFolder{{ID: "figs", Name: "figs"}}
+	w.Templates[0].AssetFolders = map[string]string{unused.ID: "figs"}
+	if _, err = s.Save(w); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DeleteAsset(used.ID); !errors.Is(err, ErrAssetInUse) {
+		t.Fatalf("expected ErrAssetInUse, got %v", err)
+	}
+	renamed, err := s.RenameAsset(unused.ID, "diagram-clean.png")
+	if err != nil || renamed.Name != "diagram-clean.png" {
+		t.Fatalf("rename failed: %+v %v", renamed, err)
+	}
+	if err = s.DeleteAsset(unused.ID); err != nil {
+		t.Fatalf("delete unused failed: %v", err)
+	}
+	after, _ := s.Workspace()
+	if _, exists := after.Templates[0].AssetFolders[unused.ID]; exists {
+		t.Fatal("deleted asset remained in AssetFolders")
+	}
 }

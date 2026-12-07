@@ -1,7 +1,7 @@
 // English is the first catalog. Keep interface direction separate from document direction.
 // A translation can implement this same shape without changing the document schema.
 export const en = {
-  brand: "ConTeXt Lab",
+  brand: "ConTeXt Studio",
   tagline: "A quieter place to make beautiful documents",
   save: "Save changes",
   saved: "All changes saved",

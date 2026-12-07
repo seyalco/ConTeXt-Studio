@@ -224,7 +224,7 @@ func standardProject(b Book, t Template, target string, selectedOnly bool) Proje
 			}
 			files[ConditionalPath(t, "setups/resources.tex", resourceCondition)] = []byte(resources)
 			var main strings.Builder
-			main.WriteString("% ConTeXt Lab component-local project v2; compile from the project root.\n")
+			main.WriteString("% ConTeXt Studio component-local project v2; compile from the project root.\n")
 			for _, name := range []string{"resources", "layout", "typography", "metadata", "general", "symbols", "formulas", "metapost", "custom", "text-components", "components", "references", "cover", "direction"} {
 				shared := string(files["setups/"+name+".tex"])
 				path := "setups/" + name + ".tex"

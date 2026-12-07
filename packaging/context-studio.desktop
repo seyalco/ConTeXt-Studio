@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ConTeXt Studio
+GenericName=Typesetting & Publishing Studio
+Comment=Write, design templates, and build PDFs with ConTeXt LMTX
+Exec=context-studio --open
+Icon=context-studio
+Terminal=false
+Categories=Office;Publishing;
+Keywords=ConTeXt;typesetting;PDF;book;layout;publishing;studio;
+StartupNotify=true
+StartupWMClass=context-studio

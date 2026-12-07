@@ -6,7 +6,7 @@
 
 ## Decision
 
-1. **Projects are independent.** Each project owns a folder under a configurable projects root (`--projects-dir` / `CONTEXT_LAB_PROJECTS`); assets and revisions never cross a project boundary. The name **`main`** replaced `original`.
+1. **Projects are independent.** Each project owns a folder under a configurable projects root (`--projects-dir` / `CONTEXT_STUDIO_PROJECTS`); assets and revisions never cross a project boundary. The name **`main`** replaced `original`.
 2. **Atomic, versioned saves with conflict detection.** State lives in `workspace.json`, with an exact backup taken before migration, and saves compare revisions; a conflict = an explicit message and a requirement to copy work manually, **never a silent merge**.
 3. **The tag contract:** categories (e.g. Edition/Theme) combine with **AND**; among equally specific versions the **most specific wins**; a tie is an **explicit conflict error** (build stops). `Shared` is the base and only differences live in tag folders. This contract is identical to AdvancedKit's.
 4. **Interface and file are the same meaning:** Writing ↔ `section/<lang>/`, Template ↔ `setups/`, Assets ↔ `sources/`, Build ↔ `outputs/`.

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 export type Theme = "light" | "dark";
-const storageKey = "context-lab-theme";
+const storageKey = "context-studio-theme";
+const legacyStorageKey = "context-lab-theme";
 function savedTheme(): Theme | null {
   try {
-    const value = localStorage.getItem(storageKey);
+    const value =
+      localStorage.getItem(storageKey) ||
+      localStorage.getItem(legacyStorageKey);
     return value === "dark" || value === "light" ? value : null;
   } catch {
     return null;

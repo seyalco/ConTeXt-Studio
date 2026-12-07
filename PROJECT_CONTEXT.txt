@@ -141,4 +141,15 @@ Welcome باید یک پروژهٔ نمونهٔ واقعی باشد: محتوا�
 - موبایل‌اول و بازبینی breakpointها (۱۹ media query با نقاط شکست ناهماهنگ).
 - دو تست e2e وابسته به محیط هنوز سبز نیستند چون فرض «نبودِ کامپایلر» را hard-code کرده‌اند (مشکل hermetic نبودن تست‌ها).
 
-نکتهٔ لایسنس: تصمیم در `docs/foundation/009-licensing.md` ثبت شد — کد خودمان permissive (پیشنهاد: Apache-2.0)، ConTeXt/LMTX بیرونی و بدون link می‌ماند.
+نکتهٔ لایسنس: تصمیم در `docs/foundation/009-licensing.md` ثبت شد — کد خودمان permissive (Apache-2.0)، ConTeXt/LMTX بیرونی و بدون link می‌ماند.
+
+۹. وضعیت واقعی کار — به‌روزرسانی ۷ دسامبر ۲۰۲۶ (تبدیل به ConTeXt Studio v1.0)
+
+انجام‌شده و آزموده‌شده:
+
+- تغییر برند کامل به **ConTeXt Studio** (`context-studio`، ماژول `github.com/seyalco/ConTeXt-Studio`، فایل‌های `packaging/context-studio.*`، سازگاری عقب‌رو با `CONTEXT_LAB_*` و `~/Documents/ConTeXt-Lab`).
+- پروژهٔ پیش‌فرض نیمه‌پیچیده و جذاب (**Welcome to ConTeXt Studio — Editorial Field Guide**): ۳ صفحه با سلسله‌مراتب فصل/بخش، ۶ جزء قابل استفادهٔ مجدد (Idea card، Key takeaway، فرمول‌ها، نمودارهای برداری MetaPost)، تصویر PNG تولیدشده در پوشهٔ `figures/`، ارجاعات پانویس، جلد مولّد با فیلدهای سفارشی، دو دسته تگ (`Theme` و `Edition`) و PDFهای از پیش کامپایل‌شده (`welcome.pdf` و `welcome-cover.pdf`) که در همان باز شدن اول در پنل پیش‌نمایش نمایش داده می‌شوند.
+- استقرار آمادهٔ نصب (Turnkey): زیرفرمان‌های `setup` (نصب خودکار ConTeXt LMTX رسمی)، `doctor`، `Containerfile` چندمرحله‌ای، `compose.yaml`، `scripts/install.sh` و رانر کانتینری `direct-lmtx`.
+- ارتقای UI/UX استودیو: جداسازی ماژول‌های `web/src/features/` (Topbar، Sidebar، PreviewPane، ConflictModal، TeamDrawer، TemplateGallery)، حالت Focus (`Ctrl+\`)، میان‌بر `Ctrl+Enter` برای ساخت، استریم زندهٔ لاگ + لغو Build، پرش کلیکی روی خطای `file:line`، حذف ایمن Assetهای استفاده‌نشده، پنل مدیریت تیم/کاربران و استانداردسازی breakpointهای `app.css` روی مقیاس `640/768/1024/1280`.
+- CLI (`--json` و کد خروج قطعی `0/1/2/3`) و سرور استاندارد MCP روی `stdio` (`context-studio mcp`) با چرخهٔ `propose -> diff -> apply`.
+- وب‌سایت مستندات Astro Starlight در پوشهٔ `site/` با ورک‌فلو خودکار GitHub Pages (`.github/workflows/pages.yml`).

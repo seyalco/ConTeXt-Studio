@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 	"io"
 	"os"
 	"os/exec"
@@ -27,6 +27,7 @@ type Result struct {
 type Input struct {
 	Source string
 	Files  map[string][]byte
+	OnLog  func(string)
 }
 type Runner interface {
 	Build(context.Context, Input) (Result, error)
@@ -40,13 +41,13 @@ type Podman struct {
 
 // tailWriter bounds captured diagnostics even if the engine floods stdout.
 type tailWriter struct {
-	mu   sync.Mutex
-	data []byte
+	mu      sync.Mutex
+	data    []byte
+	onWrite func(string)
 }
 
 func (w *tailWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
 	n := len(p)
 	if len(p) >= 65536 {
 		w.data = append(w.data[:0], p[len(p)-65536:]...)
@@ -55,6 +56,15 @@ func (w *tailWriter) Write(p []byte) (int, error) {
 		if len(w.data) > 65536 {
 			w.data = append([]byte(nil), w.data[len(w.data)-65536:]...)
 		}
+	}
+	cb := w.onWrite
+	snapshot := ""
+	if cb != nil {
+		snapshot = strings.ToValidUTF8(string(w.data), "")
+	}
+	w.mu.Unlock()
+	if cb != nil {
+		cb(snapshot)
 	}
 	return n, nil
 }
@@ -109,7 +119,7 @@ func (p Podman) Build(parent context.Context, input Input) (Result, error) {
 	if _, err = rand.Read(random); err != nil {
 		return Result{}, err
 	}
-	name := "context-lab-" + hex.EncodeToString(random)
+	name := "context-studio-" + hex.EncodeToString(random)
 	cleanup := func() {
 		cleanupCtx, c := context.WithTimeout(context.Background(), 5*time.Second)
 		defer c()
@@ -119,7 +129,7 @@ func (p Podman) Build(parent context.Context, input Input) (Result, error) {
 	args := []string{"run", "--rm", "--name", name, "--pull=never", "--network=none", "--read-only", "--cap-drop=all", "--security-opt=no-new-privileges", "--pids-limit=128", "--memory=1g", "--cpus=2", "--userns=keep-id", "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m", "--volume", job + ":/work:rw,Z", "--workdir", "/work", "--entrypoint", "context", p.Image, "--batchmode", "document.tex"}
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.WaitDelay = 3 * time.Second
-	log := &tailWriter{}
+	log := &tailWriter{onWrite: input.OnLog}
 	cmd.Stdout = log
 	cmd.Stderr = log
 	err = cmd.Run()

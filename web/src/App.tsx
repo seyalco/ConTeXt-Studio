@@ -1,21 +1,18 @@
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BuildLab, type BuildTarget } from "./BuildLab";
 import { StartGuide } from "./StartGuide";
-import { ProjectsPanel } from "./ProjectsPanel";
-import { apiURL } from "./api";
+import { apiURL, json, payload, request } from "./api";
 import type { SessionStatus } from "./LoginScreen";
-import { useEffect, useRef, useState } from "react";
 import { WritingNavigation } from "./WritingNavigation";
 import {
   defaultWritingLevels,
   outlinePages,
   branchEnd,
   moveBranch,
-  siblingIndex,
 } from "./writingOutline";
 import { ComponentLibrary } from "./ComponentLibrary";
 import { defaultGeneralComponents } from "./generalComponents";
 import { useTheme } from "./useTheme";
-import { json, payload, request } from "./api";
 import {
   SourceEditor,
   WritingEditor,
@@ -23,7 +20,6 @@ import {
   type SourceHandle,
 } from "./editors";
 import {
-  ActiveTags,
   TagManager,
   StageTags,
   FileVersions,
@@ -38,17 +34,27 @@ import { ProjectFiles } from "./ProjectFiles";
 import {
   AuthorPanel,
   CoverPanel,
-  CoverDraft,
   OutputsPanel,
   ComponentsPanel,
 } from "./StagePanels";
 import { LanguagesPanel, TemplateResources } from "./TemplatePanels";
 import { persianPreset } from "./persianPreset";
 import { useWorkspace } from "./useWorkspace";
+import { StudioTopbar } from "./features/StudioTopbar";
+import { StudioSidebar, type StudioMode } from "./features/StudioSidebar";
+import { PreviewPane } from "./features/PreviewPane";
+import { ConflictModal } from "./features/ConflictModal";
+import { TeamDrawer } from "./features/TeamDrawer";
+import {
+  TemplateGallery,
+  buildPresetTemplateAndBook,
+  type StarterPresetID,
+} from "./features/TemplateGallery";
 import {
   emptyDocument,
   type Asset,
   type Book,
+  type DocumentNode,
   type Entry,
   type BuildResult,
   type ProjectFile,
@@ -58,6 +64,7 @@ import {
   type Template,
   type Skill,
 } from "./types";
+
 const stages: Record<Step, { title: string; description: string }> = {
   components: {
     title: "Components",
@@ -83,8 +90,9 @@ const stages: Record<Step, { title: string; description: string }> = {
   formulas: { title: "Formulas", description: "Reusable mathematical blocks" },
   metapost: { title: "MetaPost figures", description: "Reusable drawings" },
 };
-type Mode = "writing" | "template" | "project" | "skills" | "assets" | "build";
+
 type WritingTab = "pages" | "references" | "media" | "details" | "fonts";
+
 const uid = () => crypto.randomUUID();
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const emptyCover = () => ({
@@ -94,12 +102,36 @@ const emptyCover = () => ({
   author: "",
   date: "",
 });
+
+function countWordsInDoc(node?: DocumentNode): number {
+  if (!node) return 0;
+  let total = 0;
+  if (node.text) {
+    const words = node.text.trim().split(/\s+/).filter(Boolean);
+    total += words.length;
+  }
+  for (const child of node.content || []) {
+    total += countWordsInDoc(child);
+  }
+  return total;
+}
+
+function collectDocAssetIDs(node?: DocumentNode, out = new Set<string>()) {
+  if (!node) return out;
+  if (node.attrs?.asset_id) out.add(node.attrs.asset_id);
+  for (const child of node.content || []) collectDocAssetIDs(child, out);
+  return out;
+}
+
 export function App() {
   const { theme, toggleTheme } = useTheme();
   const [toast, setToast] = useState("");
-  // Populated only when the server requires sign-in; on a local install the
-  // status call reports required:false and no sign-out control is shown.
   const [session, setSession] = useState<SessionStatus>();
+  const [showTeam, setShowTeam] = useState(false);
+  const [showGallery, setShowGallery] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
   const [folderID, setFolderID] = useState("*");
   const [stageSelections, setStageSelections] = useState<
     Record<string, FileSelection>
@@ -109,7 +141,7 @@ export function App() {
   const [languageName, setLanguageName] = useState("");
   const [languageCode, setLanguageCode] = useState("");
   const ws = useWorkspace(setToast);
-  const [mode, setMode] = useState<Mode>("writing");
+  const [mode, setMode] = useState<StudioMode>("writing");
   const [buildTarget, setBuildTarget] = useState<BuildTarget>("book");
   const [tab, setTab] = useState<WritingTab>("pages");
   const [bookID, setBookID] = useState(""),
@@ -126,6 +158,7 @@ export function App() {
   const [setupTab, setSetupTab] = useState<keyof SetupFiles>("components");
   const writer = useRef<WritingHandle>(null),
     raw = useRef<SourceHandle>(null);
+
   const book =
     ws.value?.books.find((b) => b.id === bookID) || ws.value?.books[0];
   const entry =
@@ -152,40 +185,75 @@ export function App() {
     (a) =>
       folderID === "*" || (template?.asset_folders?.[a.id] || "") === folderID,
   );
+
+  const usedAssetIDs = useMemo(() => {
+    const used = new Set<string>();
+    for (const b of ws.value?.books || []) {
+      for (const id of b.images || []) used.add(id);
+      for (const e of b.entries) {
+        if (e.cover.image_id) used.add(e.cover.image_id);
+        for (const s of e.sections) collectDocAssetIDs(s.document, used);
+      }
+    }
+    for (const t of ws.value?.templates || []) {
+      if (t.cover_defaults.image_id) used.add(t.cover_defaults.image_id);
+      for (const id of [...(t.assets || []), ...(t.images || [])]) used.add(id);
+    }
+    return used;
+  }, [ws.value]);
+
+  const totalAssetBytes = useMemo(
+    () => assets.reduce((sum, a) => sum + a.size, 0),
+    [assets],
+  );
+
+  const wordCount = useMemo(() => {
+    if (!section) return 0;
+    if (section.format === "structured") return countWordsInDoc(section.document);
+    return (section.source || "").trim().split(/\s+/).filter(Boolean).length;
+  }, [section]);
+
   useEffect(() => {
     setStageSelections({});
     setFolderID("*");
   }, [template?.id]);
+
   const target =
-    mode === "build" ? buildTarget : mode === "template" && stage === "cover"
-      ? "template-cover"
-      : mode === "writing" && tab === "details"
-        ? "cover"
-        : "book";
-  const tagsKey = JSON.stringify(
-    Object.fromEntries(
-      Object.entries(book?.tags || {}).sort(([a], [b]) => a.localeCompare(b)),
-    ),
-  );
+    mode === "build"
+      ? buildTarget
+      : mode === "template" && stage === "cover"
+        ? "template-cover"
+        : mode === "writing" && tab === "details"
+          ? "cover"
+          : "book";
+
+  const sortedTags = Object.entries(book?.tags || {})
+    .filter(([, v]) => Boolean(v))
+    .sort(([a], [b]) => a.localeCompare(b));
+  const tagsKey = JSON.stringify(Object.fromEntries(sortedTags));
   const key = book
     ? `${book.id}:${book.entry_id}:${book.output_id}:${tagsKey}:${target}`
     : "";
   const result = results[key];
+
   useEffect(() => {
     void json<Asset[]>("/api/assets")
       .then(setAssets)
       .catch((e) => setToast(errorText(e)));
   }, []);
+
   useEffect(() => {
     void json<SessionStatus>("/api/auth/session")
       .then(setSession)
       .catch(() => setSession(undefined));
   }, []);
+
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(""), 7000);
     return () => clearTimeout(timer);
   }, [toast]);
+
   useEffect(() => {
     if (
       template &&
@@ -194,6 +262,7 @@ export function App() {
     )
       setStage(template.workflow[0]);
   }, [template?.id, template?.workflow, stage]);
+
   function editBook(patch: Partial<Book>) {
     if (book)
       ws.change((w) => ({
@@ -284,6 +353,20 @@ export function App() {
     setSectionID(page);
     setMode("writing");
     setTab("pages");
+  }
+  function applyPreset(kind: StarterPresetID) {
+    const { template: presetTemplate, book: presetBook, firstPageID } =
+      buildPresetTemplateAndBook(kind);
+    ws.change((w) => ({
+      ...w,
+      templates: [...w.templates, presetTemplate],
+      books: [...w.books, presetBook],
+    }));
+    setBookID(presetBook.id);
+    setSectionID(firstPageID);
+    setMode("writing");
+    setTab("pages");
+    setShowGallery(false);
   }
   function addEntry(languageID: string) {
     if (!book || !template) return;
@@ -471,6 +554,15 @@ export function App() {
         asset_folders: { ...template?.asset_folders, [a.id]: folderID },
       });
   }
+  async function deleteAsset(id: string) {
+    await json(`/api/assets/${encodeURIComponent(id)}`, payload("DELETE", {}));
+    setAssets((old) => old.filter((a) => a.id !== id));
+    if (template?.asset_folders?.[id]) {
+      const nextFolders = { ...template.asset_folders };
+      delete nextFolders[id];
+      editTemplate({ asset_folders: nextFolders });
+    }
+  }
   function duplicateTemplate() {
     if (!template || !book) return;
     const id = uid();
@@ -486,22 +578,73 @@ export function App() {
     }));
   }
   function createBlankTemplate() {
-    const id = uid(), bookID = uid(), pageID = uid();
+    const id = uid(),
+      newBookID = uid(),
+      pageID = uid();
     const design: Template = {
-      id, name: "Untitled template", workflow: ["languages", "layout", "fonts", "cover", "components"],
-      languages: [{ id: "en", name: "English", code: "en", direction: "ltr", typography: "" }],
-      outputs: [{ id: "reading", name: "Reading copy", paper_size: "A5", layout: "" }],
-      setups: { layout: "\\setupwhitespace[medium]\n", typography: "\\setupbodyfont[modern,11pt]\n", components: "", cover: "", references: "" },
-      general_components: defaultGeneralComponents(), components: [], assets: [],
-      author_defaults: { name: "", organization: "", email: "" }, cover_defaults: emptyCover(),
+      id,
+      name: "Untitled template",
+      workflow: ["languages", "layout", "fonts", "cover", "components"],
+      languages: [
+        {
+          id: "en",
+          name: "English",
+          code: "en",
+          direction: "ltr",
+          typography: "",
+        },
+      ],
+      outputs: [
+        { id: "reading", name: "Reading copy", paper_size: "A5", layout: "" },
+      ],
+      setups: {
+        layout: "\\setupwhitespace[medium]\n",
+        typography: "\\setupbodyfont[modern,11pt]\n",
+        components: "",
+        cover: "",
+        references: "",
+      },
+      general_components: defaultGeneralComponents(),
+      components: [],
+      assets: [],
+      author_defaults: { name: "", organization: "", email: "" },
+      cover_defaults: emptyCover(),
     };
     const draft: Book = {
-      id: bookID, title: "Untitled book", template_id: id, entry_id: "en", output_id: "reading",
+      id: newBookID,
+      title: "Untitled book",
+      template_id: id,
+      entry_id: "en",
+      output_id: "reading",
       author: { name: "", organization: "", email: "" },
-      entries: [{ id: "en", name: "English", language_id: "en", cover: emptyCover(), sections: [{ id: pageID, title: "Opening page", kind: "chapter", format: "structured", document: emptyDocument() }] }],
+      entries: [
+        {
+          id: "en",
+          name: "English",
+          language_id: "en",
+          cover: emptyCover(),
+          sections: [
+            {
+              id: pageID,
+              title: "Opening page",
+              kind: "chapter",
+              format: "structured",
+              document: emptyDocument(),
+            },
+          ],
+        },
+      ],
     };
-    ws.change(w => ({ ...w, templates: [...w.templates, design], books: [...w.books, draft] }));
-    setBookID(bookID); setSectionID(pageID); setMode("template"); setStage("layout");
+    ws.change((w) => ({
+      ...w,
+      templates: [...w.templates, design],
+      books: [...w.books, draft],
+    }));
+    setBookID(newBookID);
+    setSectionID(pageID);
+    setMode("template");
+    setStage("layout");
+    setShowGallery(false);
   }
   function bindTemplate(id: string) {
     if (!book || !ws.value) return;
@@ -602,12 +745,12 @@ export function App() {
     requestAnimationFrame(() => writer.current?.insertCitation(id));
   }
   async function buildPDF() {
-    if (!book) return;
+    if (!book || building) return;
     const savedKey = key,
       id = book.id,
       output = book.output_id,
       language = book.entry_id,
-      buildTarget = target;
+      activeTarget = target;
     setBuilding(true);
     try {
       const snapshot = await ws.save(),
@@ -619,7 +762,7 @@ export function App() {
           revision: snapshot.revision,
           output_id: output,
           entry_id: language,
-          target: buildTarget,
+          target: activeTarget,
         }),
       );
       setResults((old) => ({
@@ -634,7 +777,9 @@ export function App() {
             ? stamp === ws.count.current
               ? "PDF is ready."
               : "This PDF reflects an earlier revision. Build again for current edits."
-            : old[savedKey]?.pdf_url ? "Build failed. The previous PDF is retained." : "Build failed. Check the log below.",
+            : old[savedKey]?.pdf_url
+              ? "Build failed. The previous PDF is retained."
+              : "Build failed. Check the log below.",
         },
       }));
     } catch (e) {
@@ -651,6 +796,24 @@ export function App() {
       setBuilding(false);
     }
   }
+
+  const buildRef = useRef(buildPDF);
+  buildRef.current = buildPDF;
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        void buildRef.current();
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
+        e.preventDefault();
+        setFocusMode((v) => !v);
+      }
+    };
+    document.addEventListener("keydown", onShortcut);
+    return () => document.removeEventListener("keydown", onShortcut);
+  }, []);
+
   async function exportProject() {
     if (!book) return;
     setExporting(true);
@@ -662,7 +825,7 @@ export function App() {
         url = URL.createObjectURL(await r.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = "context-lab-project.zip";
+      a.download = "context-studio-project.zip";
       document.body.append(a);
       a.click();
       a.remove();
@@ -688,6 +851,7 @@ export function App() {
   useEffect(() => {
     if (mode === "project") void refreshFiles();
   }, [mode, book?.id, book?.entry_id, book?.output_id, tagsKey]);
+
   useEffect(() => {
     if (!book) return;
     let active = true;
@@ -714,57 +878,44 @@ export function App() {
       active = false;
     };
   }, [book?.id, book?.entry_id, book?.output_id, tagsKey]);
+
   function editSkill(id: string, patch: Partial<Skill>) {
     ws.change((w) => ({
       ...w,
       skills: w.skills.map((s) => (s.id === id ? { ...s, ...patch } : s)),
     }));
   }
-  function preview(templateCover = false) {
+
+  function renderPreview(templateCover = false) {
     const cover = templateCover ? template?.cover_defaults : entry?.cover,
       author = templateCover ? template?.author_defaults : book?.author;
     return (
-      <aside className="panel preview-panel">
-        <div className="panel-head preview-head">
-          <h2>{target === "book" ? "PDF preview" : "Cover preview"}</h2>
-        </div>
-        {result?.pdf_url ? (
-          <iframe title="PDF preview" src={result.pdf_url} />
-        ) : target !== "book" && cover && author && book ? (
-          <CoverDraft cover={cover} author={author} title={book.title} />
-        ) : (
-          <div className="preview-empty">
-            <div className="paper-icon">▤</div>
-            <h3>Your finished pages</h3>
-            <p>Build the selected language and output to see its PDF.</p>
-          </div>
-        )}
-        <p
-          className={`build-message${result && !result.success ? " error" : ""}`}
-          role="status"
-        >
-          {building
-            ? "Building saved output…"
-            : result?.message || "The preview uses a saved project snapshot."}
-        </p>
-        {!!result?.diagnostics?.length && (
-          <ul className="diagnostics">
-            {result.diagnostics.map((d, i) => (
-              <li key={i}>
-                {d.file}:{d.line} {d.message}
-              </li>
-            ))}
-          </ul>
-        )}
-        {result?.log && (
-          <details open={!result.success}>
-            <summary>Build log</summary>
-            <pre>{result.log}</pre>
-          </details>
-        )}
-      </aside>
+      <PreviewPane
+        book={book}
+        entryID={entry?.id}
+        hasCustomTags={sortedTags.length > 0}
+        target={target}
+        cover={cover}
+        author={author}
+        building={building}
+        result={result}
+        onBuild={() => void buildPDF()}
+        onJumpSection={(secID) => {
+          setSectionID(secID);
+          setMode("writing");
+          setTab("pages");
+        }}
+        onJumpStage={(s) => {
+          setMode("template");
+          setStage(s);
+          if (template && !template.workflow.includes(s)) {
+            editTemplate({ workflow: [...template.workflow, s] });
+          }
+        }}
+      />
     );
   }
+
   const heading =
     mode === "writing"
       ? "Writing desk"
@@ -773,292 +924,115 @@ export function App() {
           ? stages[stage].title
           : "Template"
         : mode === "build"
-          ? "Build lab"
-        : mode === "project"
-          ? "Project structure"
-          : mode === "assets"
-            ? "Assets library"
-            : "Instructions";
+          ? "Build studio"
+          : mode === "project"
+            ? "Project structure"
+            : mode === "assets"
+              ? "Assets library"
+              : "Instructions";
+
+  const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));
+  const sectionFilePath = entry && section ? `section/${entry.language_id}/${section.id}.tex` : "";
+
   return (
     <>
-      <header className="topbar">
-        <a className="brand" href="/">
-          <img className="brand-mark" src="/logo.svg" alt="" width="32" height="32" />
-          ConTeXt Lab
-        </a>
-        <div className="top-actions">
-          <button
-            className="button secondary theme-toggle"
-            aria-label="Dark mode"
-            aria-pressed={theme === "dark"}
-            title={
-              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-            }
-            onClick={toggleTheme}
-          >
-            {theme === "dark" ? (
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M20.7 14.2A9 9 0 0 1 9.8 3.3 9 9 0 1 0 20.7 14.2Z" />
-              </svg>
-            )}
-          </button>
-          <span className="save-status" role="status">
-            {ws.saving
-              ? "Saving…"
-              : ws.dirty
-                ? "Unsaved changes"
-                : ws.value
-                  ? "All changes saved"
-                  : "Loading…"}
-          </span>
-          {session?.required && (
-            <button
-              className="button secondary"
-              title={
-                session.username
-                  ? `Signed in as ${session.username}`
-                  : "Sign out"
-              }
-              onClick={() => {
-                void json("/api/auth/logout", payload("POST", {}))
-                  .catch(() => undefined)
-                  .finally(() => window.location.reload());
-              }}
-            >
-              Sign out
-            </button>
-          )}
-          <button
-            className="button secondary"
-            disabled={!book || ws.saving}
-            onClick={() => void ws.save().catch((e) => setToast(errorText(e)))}
-          >
-            Save changes
-          </button>
-          {mode !== "build" && <button
-            className="button primary"
-            disabled={!book || ws.saving || building}
-            onClick={() => { setBuildTarget(target); setMode("build"); void buildPDF(); }}
-          >
-            {building
-              ? "Building…"
-              : target === "book"
-                ? "Build PDF"
-                : "Preview cover"}
-          </button>}
-        </div>
-      </header>
-      <div className="shell">
-        <aside className="sidebar workflow-sidebar">
-          <ProjectsPanel
-            beforeSwitch={ws.save}
-            disabled={!ws.value || ws.saving || building || exporting}
-            onError={setToast}
-          />
-          <label className="sidebar-label">CURRENT BOOK</label>
-          <select
-            aria-label="Current book"
-            className="book-picker"
-            value={book?.id || ""}
-            onChange={(e) => {
-              setBookID(e.target.value);
-              setSectionID("");
-              setTab(mode === "assets" ? "media" : "pages");
-            }}
-          >
-            {ws.value?.books.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.title || "Untitled"}
-              </option>
-            ))}
-          </select>
-          <button
-            className="button secondary"
-            disabled={!template}
-            onClick={newBook}
-          >
-            + New book
-          </button>
-          {template && book && (
-            <ActiveTags
-              template={template}
-              book={book}
-              onLanguage={(id) => {
-                const existing = book.entries.find((e) => e.language_id === id);
-                if (existing) chooseEntry(existing.id);
-                else addEntry(id);
-              }}
-              onOutput={(output_id) => editBook({ output_id })}
-              onTags={(tags) => editBook({ tags })}
-              onManage={() => setShowTagManager(!showTagManager)}
-            />
-          )}
-          <nav className="world-nav" aria-label="Workspace">
-            {(
-              [
-                [
-                  "writing",
-                  "Writing",
-                  "Pages & language entries",
-                  "Sections",
-                  "▤",
-                ],
-                [
-                  "template",
-                  "Template",
-                  "Design & output sizes",
-                  "Setups",
-                  "◇",
-                ],
-                ["assets", "Assets", "Images, fonts & sources", "Sources", "▧"],
-                ["build", "Build", "Compile, inspect & download", "Outputs", "▣"],
-              ] as const
-            ).map(([id, title, description, folder, icon]) => (
-              <button
-                key={id}
-                className={mode === id ? "active" : ""}
-                aria-current={mode === id ? "page" : undefined}
-                onClick={() => {
-                  setMode(id);
-                  if (id === "assets") setTab("media");
-                  if (
-                    id === "writing" &&
-                    (tab === "media" || tab === "references" || tab === "fonts")
-                  )
-                    setTab("pages");
-                }}
-              >
-                <span className="world-icon" aria-hidden="true">
-                  {id === "build" ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h8m-4-4v8"/></svg> : icon}
-                </span>
-                <span>
-                  <strong>{title}</strong>
-                  <small>{description}</small>
-                </span>
-                <code>{folder}</code>
-              </button>
-            ))}
-          </nav>
-          {mode === "template" && template ? (
-            <div className="world-note">
-              <strong>{template.name}</strong>
-              <p>
-                Design the shared template above. Every language uses its
-                commands and resources.
-              </p>
-            </div>
-          ) : (
-            mode === "writing" &&
-            book && (
-              <>
-                <div className="sidebar-label workflow-label">YOUR PAGES</div>
-                <nav aria-label="Language pages">
-                  {book.entries.map((e) => (
-                    <div
-                      className="entry-group"
-                      key={e.id}
-                      hidden={e.id !== entry?.id}
-                    >
-                      {e.id === entry?.id && (
-                        <div className="sidebar-label">{e.name} · PAGES</div>
-                      )}
-                      {e.id === entry?.id &&
-                        e.sections.map((s, i) => (
-                          <div className="section-row" key={s.id}>
-                            <button
-                              className={`item${section?.id === s.id ? " active" : ""}`}
-                              onClick={() => {
-                                setSectionID(s.id);
-                                setTab("pages");
-                                setMode("writing");
-                              }}
-                            >
-                              <span className="item-icon">
-                                {outline[i]?.number || i + 1}
-                              </span>
-                              <span className="item-text">
-                                <strong dir="auto">
-                                  {s.title || "Untitled page"}
-                                </strong>
-                              </span>
-                            </button>
-                            <div className="step-tools">
-                              <button
-                                aria-label={`Move page ${i + 1} up`}
-                                disabled={siblingIndex(outline, i, -1) < 0}
-                                onClick={() => movePage(i, -1)}
-                              >
-                                ↑
-                              </button>
-                              <button
-                                aria-label={`Move page ${i + 1} down`}
-                                disabled={siblingIndex(outline, i, 1) < 0}
-                                onClick={() => movePage(i, 1)}
-                              >
-                                ↓
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  ))}
-                </nav>
-                <button className="button secondary" onClick={() => addPage()}>
-                  + New page
-                </button>
-                <label className="add-step-label">
-                  Add language entry
-                  <select
-                    aria-label="Add language entry"
-                    value=""
-                    onChange={(e) => {
-                      if (e.target.value) addEntry(e.target.value);
-                    }}
-                  >
-                    <option value="">Choose template language…</option>
-                    {template?.languages
-                      .filter(
-                        (l) =>
-                          !book.entries.some((e) => e.language_id === l.id),
-                      )
-                      .map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              </>
+      <StudioTopbar
+        theme={theme}
+        toggleTheme={toggleTheme}
+        saving={ws.saving}
+        dirty={ws.dirty}
+        loaded={Boolean(ws.value)}
+        hasBook={Boolean(book)}
+        building={building}
+        mode={mode}
+        target={target}
+        focusMode={focusMode}
+        onToggleFocus={() => setFocusMode((v) => !v)}
+        mobileNavOpen={mobileNavOpen}
+        onToggleMobileNav={() => setMobileNavOpen((v) => !v)}
+        session={session}
+        onOpenTeam={() => setShowTeam(true)}
+        onSave={() => void ws.save().catch((e) => setToast(errorText(e)))}
+        onBuild={() => {
+          setBuildTarget(target);
+          setMode("build");
+          void buildPDF();
+        }}
+      />
+
+      <div className={`shell${focusMode && mode === "writing" ? " is-focus" : ""}`}>
+        <StudioSidebar
+          openOnMobile={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
+          beforeSwitch={ws.save}
+          disabled={!ws.value || ws.saving || building || exporting}
+          onError={setToast}
+          books={ws.value?.books || []}
+          book={book}
+          entry={entry}
+          section={section}
+          template={template}
+          outline={outline}
+          mode={mode}
+          onSelectBook={(id) => {
+            setBookID(id);
+            setSectionID("");
+            setTab(mode === "assets" ? "media" : "pages");
+          }}
+          onNewBook={newBook}
+          onOpenGallery={() => setShowGallery(true)}
+          onLanguage={(id) => {
+            if (!book) return;
+            const existing = book.entries.find((e) => e.language_id === id);
+            if (existing) chooseEntry(existing.id);
+            else addEntry(id);
+          }}
+          onOutput={(output_id) => editBook({ output_id })}
+          onTags={(tags) => editBook({ tags })}
+          onManageTags={() => setShowTagManager(!showTagManager)}
+          onSelectMode={(id) => {
+            setMode(id);
+            if (id === "assets") setTab("media");
+            if (
+              id === "writing" &&
+              (tab === "media" || tab === "references" || tab === "fonts")
             )
-          )}
-          <div className="workspace-links">
-            <button
-              className={mode === "project" ? "active" : ""}
-              onClick={() => setMode("project")}
-            >
-              Project structure
-            </button>
-            <button
-              className={mode === "skills" ? "active" : ""}
-              onClick={() => setMode("skills")}
-            >
-              Instructions
-            </button>
-          </div>
-        </aside>
+              setTab("pages");
+          }}
+          onSelectPage={(id) => {
+            setSectionID(id);
+            setTab("pages");
+            setMode("writing");
+          }}
+          onMovePage={movePage}
+          onAddPage={() => addPage()}
+          onAddEntry={addEntry}
+        />
+
         <main className="main">
           <div className="main-inner">
-            {book && template && <StartGuide
-              onWrite={() => { setMode("writing"); setTab("pages"); }}
-              onDesign={() => { setMode("template"); setStage("fonts"); }}
-              onTags={() => { setShowTagManager(true); }}
-              onOutput={() => { setBuildTarget("book"); setMode("build"); }}
-            />}
+            {book && template && (
+              <StartGuide
+                isShowcase={book.id === "welcome" && ws.value?.revision === 1}
+                onWrite={() => {
+                  setMode("writing");
+                  setTab("pages");
+                }}
+                onDesign={() => {
+                  setMode("template");
+                  setStage("fonts");
+                }}
+                onTags={() => {
+                  setShowTagManager(true);
+                }}
+                onOutput={() => {
+                  setBuildTarget("book");
+                  setMode("build");
+                }}
+                onOpenGallery={() => setShowGallery(true)}
+              />
+            )}
+
             {showTagManager && template && (
               <TagManager
                 template={template}
@@ -1067,17 +1041,23 @@ export function App() {
                 onClose={() => setShowTagManager(false)}
               />
             )}
+
             {ws.loadError && (
               <div className="notice" role="alert">
                 {ws.loadError}
               </div>
             )}
+
             {book && entry && section && template && (
               <>
                 <div className="page-head">
                   <div>
                     <div className="eyebrow">
-                      {mode === "template" ? "TEMPLATE DESIGN" : mode === "build" ? "OUTPUT WORKSPACE" : "YOUR WRITING SPACE"}
+                      {mode === "template"
+                        ? "TEMPLATE STUDIO"
+                        : mode === "build"
+                          ? "OUTPUT WORKSPACE"
+                          : "YOUR WRITING STUDIO"}
                     </div>
                     <h1>
                       {heading}
@@ -1092,24 +1072,28 @@ export function App() {
                             ? "Collect the images, fonts and references used by your book and template."
                             : mode === "build"
                               ? "Choose a document variant, check your compiler and inspect the result."
-                            : mode === "project"
-                              ? "Shared setups and resources; explicit section/en and section/fa content."
-                              : "Reusable instructions for future AI workflows."}
+                              : mode === "project"
+                                ? "Shared setups and resources; explicit section/en and section/fa content."
+                                : "Editable instructions and domain workflows for CLI & MCP agents."}
                     </p>
                   </div>
                   <div className="action-group">
-                    {mode !== "build" && <select
-                      aria-label="Current output"
-                      className="text-input"
-                      value={book.output_id}
-                      onChange={(e) => editBook({ output_id: e.target.value })}
-                    >
-                      {template.outputs.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.name}
-                        </option>
-                      ))}
-                    </select>}
+                    {mode !== "build" && (
+                      <select
+                        aria-label="Current output"
+                        className="text-input"
+                        value={book.output_id}
+                        onChange={(e) =>
+                          editBook({ output_id: e.target.value })
+                        }
+                      >
+                        {template.outputs.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <button
                       className="button secondary"
                       disabled={exporting || ws.saving}
@@ -1119,6 +1103,7 @@ export function App() {
                     </button>
                   </div>
                 </div>
+
                 <section hidden={mode !== "writing" && mode !== "assets"}>
                   {mode === "writing" && (
                     <div className="writing-language-picker">
@@ -1167,12 +1152,15 @@ export function App() {
                               onChange={(e) => setLanguageCode(e.target.value)}
                             />
                           </label>
-                          <p className="helper">Direction is bound in Template → Languages using the shared LTR or RTL setup.</p>
+                          <p className="helper">
+                            Direction is bound in Template → Languages using the
+                            shared LTR or RTL setup.
+                          </p>
                           <button
                             className="button primary"
                             onClick={createWritingLanguage}
                           >
-                            Create language & start writing
+                            Create language &amp; start writing
                           </button>
                         </div>
                       )}
@@ -1194,6 +1182,7 @@ export function App() {
                       </div>
                     </div>
                   )}
+
                   {mode === "writing" && (
                     <WritingNavigation
                       key={book.id}
@@ -1219,6 +1208,7 @@ export function App() {
                       }}
                     />
                   )}
+
                   <div
                     className="tabs writing-tabs"
                     role="group"
@@ -1245,6 +1235,7 @@ export function App() {
                       </button>
                     ))}
                   </div>
+
                   {mode === "assets" && tab !== "references" && (
                     <AssetFolders
                       template={template}
@@ -1254,7 +1245,11 @@ export function App() {
                       onChange={editTemplate}
                     />
                   )}
-                  <div hidden={tab !== "pages"} className="writing-desk-grid">
+
+                  <div
+                    hidden={tab !== "pages"}
+                    className={`writing-desk-grid${focusMode ? " is-focus" : ""}`}
+                  >
                     <div className="panel editor-panel">
                       <div className="editor-heading">
                         <div>
@@ -1346,11 +1341,21 @@ export function App() {
                         </>
                       )}
                       <div className="editor-footer">
-                        One page, one file in this language's section folder.
+                        <span>
+                          <code>{sectionFilePath}</code>
+                        </span>
+                        <span>
+                          {wordCount} {wordCount === 1 ? "word" : "words"} · ~
+                          {readingMinutes} min read
+                        </span>
                       </div>
                     </div>
-                    {mode === "writing" && tab === "pages" && preview()}
+                    {mode === "writing" &&
+                      tab === "pages" &&
+                      !focusMode &&
+                      renderPreview()}
                   </div>
+
                   {tab === "references" && (
                     <div className="panel focused-panel">
                       <ReferencesPanel
@@ -1361,18 +1366,24 @@ export function App() {
                       />
                     </div>
                   )}
+
                   {tab === "media" && (
                     <div className="panel focused-panel">
                       <MediaPanel
                         assets={folderAssets.filter((a) =>
                           a.media_type.startsWith("image/"),
                         )}
+                        totalCount={assets.length}
+                        totalBytes={totalAssetBytes}
+                        usedIDs={usedAssetIDs}
                         onUpload={upload}
+                        onDelete={deleteAsset}
                         onInsert={insertFigure}
                         onError={setToast}
                       />
                     </div>
                   )}
+
                   {mode === "assets" && tab === "fonts" && (
                     <div className="panel stage-form">
                       <FontsPanel
@@ -1381,12 +1392,16 @@ export function App() {
                         )}
                         attached={template.assets || []}
                         onUpload={upload}
-                        onAttach={(assets) => editTemplate({ assets })}
+                        onDelete={deleteAsset}
+                        onAttach={(nextAssets) =>
+                          editTemplate({ assets: nextAssets })
+                        }
                         onCreate={newPersian}
                         onError={setToast}
                       />
                     </div>
                   )}
+
                   {tab === "details" && (
                     <div className="focused-grid">
                       <div>
@@ -1430,10 +1445,11 @@ export function App() {
                           onChange={(cover) => editEntry({ cover })}
                         />
                       </div>
-                      {mode === "writing" && preview()}
+                      {mode === "writing" && renderPreview()}
                     </div>
                   )}
                 </section>
+
                 {mode === "template" && (
                   <>
                     <div
@@ -1517,8 +1533,21 @@ export function App() {
                         </select>
                       </label>
                     </div>
+
                     <div className="template-identity panel">
-                      <button className="button secondary" onClick={createBlankTemplate}>Create blank template</button>
+                      <button
+                        className="button secondary"
+                        onClick={createBlankTemplate}
+                      >
+                        Create blank template
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        onClick={() => setShowGallery(true)}
+                      >
+                        Starter gallery
+                      </button>
                       <label>
                         Template name
                         <input
@@ -1542,9 +1571,12 @@ export function App() {
                         Manage components
                       </button>
                     </div>
+
                     <FileVersions
                       key={template.id + stage}
-                      onActivate={(category, tag) => editBook({ tags: { ...book.tags, [category]: tag } })}
+                      onActivate={(category, tag) =>
+                        editBook({ tags: { ...book.tags, [category]: tag } })
+                      }
                       template={template}
                       stage={stage}
                       selection={fileSelection}
@@ -1554,6 +1586,7 @@ export function App() {
                       }
                       onChange={editTemplate}
                     />
+
                     <div hidden={!showNative}>
                       {stage === "components" && (
                         <ComponentLibrary
@@ -1565,7 +1598,9 @@ export function App() {
                         stage === "languages" && (
                           <LanguagesPanel
                             directionSetups={template.direction_setups}
-                            onDirectionSetups={(direction_setups) => editTemplate({ direction_setups })}
+                            onDirectionSetups={(direction_setups) =>
+                              editTemplate({ direction_setups })
+                            }
                             languages={template.languages}
                             onChange={(languages) =>
                               editTemplate({ languages })
@@ -1590,7 +1625,10 @@ export function App() {
                               )}
                               attached={template.assets || []}
                               onUpload={upload}
-                              onAttach={(assets) => editTemplate({ assets })}
+                              onDelete={deleteAsset}
+                              onAttach={(nextAssets) =>
+                                editTemplate({ assets: nextAssets })
+                              }
                               onCreate={newPersian}
                               onError={setToast}
                             />
@@ -1648,7 +1686,7 @@ export function App() {
                                 />
                               </div>
                             </div>
-                            {preview(true)}
+                            {renderPreview(true)}
                           </div>
                         )}
                       {template.workflow.includes(stage) &&
@@ -1733,10 +1771,22 @@ export function App() {
                     </div>
                   </>
                 )}
-                {mode === "build" && <BuildLab book={book} template={template} target={buildTarget}
-                  onTarget={setBuildTarget} onEntry={chooseEntry} onOutput={(output_id) => editBook({ output_id })}
-                  onBuild={() => void buildPDF()} building={building || ws.saving} result={result}
-                  preview={preview(buildTarget === "template-cover")} />}
+
+                {mode === "build" && (
+                  <BuildLab
+                    book={book}
+                    template={template}
+                    target={buildTarget}
+                    onTarget={setBuildTarget}
+                    onEntry={chooseEntry}
+                    onOutput={(output_id) => editBook({ output_id })}
+                    onBuild={() => void buildPDF()}
+                    building={building || ws.saving}
+                    result={result}
+                    preview={renderPreview(buildTarget === "template-cover")}
+                  />
+                )}
+
                 {mode === "project" && (
                   <ProjectFiles
                     files={files}
@@ -1744,11 +1794,14 @@ export function App() {
                     onRefresh={() => void refreshFiles()}
                   />
                 )}
+
                 {mode === "skills" && (
                   <>
                     <div className="notice">
-                      AI connections are not available yet. These instructions
-                      are editable but are not sent to a model.
+                      Connect AI assistants safely from your terminal using{" "}
+                      <code>context-studio mcp</code> (stdio MCP server) or{" "}
+                      <code>context-studio pages/tags/build --json</code>. The
+                      scoped instructions below travel with this workspace.
                     </div>
                     {ws.value?.skills.map((s) => (
                       <div className="panel stage-form skill-card" key={s.id}>
@@ -1811,6 +1864,44 @@ export function App() {
           </div>
         </main>
       </div>
+
+      {ws.conflict && book && (
+        <ConflictModal
+          conflict={ws.conflict}
+          currentBookID={book.id}
+          onSaveAsCopy={async (id) => {
+            try {
+              const newID = await ws.saveConflictBookCopy(id);
+              setBookID(newID);
+              setToast("Recovered your edits into a new book copy.");
+            } catch (e) {
+              setToast(errorText(e));
+            }
+          }}
+          onReload={async () => {
+            try {
+              await ws.reload();
+              setToast("Reloaded the latest workspace revision.");
+            } catch (e) {
+              setToast(errorText(e));
+            }
+          }}
+          onClose={ws.dismissConflict}
+        />
+      )}
+
+      {showGallery && (
+        <TemplateGallery
+          onSelectPreset={applyPreset}
+          onBlank={createBlankTemplate}
+          onClose={() => setShowGallery(false)}
+        />
+      )}
+
+      {showTeam && session?.required && (
+        <TeamDrawer session={session} onClose={() => setShowTeam(false)} />
+      )}
+
       {toast && (
         <div className="toast" role="alert">
           {toast}
@@ -1819,4 +1910,3 @@ export function App() {
     </>
   );
 }
-

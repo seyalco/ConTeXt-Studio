@@ -1,9 +1,9 @@
 ---
 name: context-persian
-description: Work on Persian text, variable fonts, emoji fallback, media, sources and portable ConTeXt exports in ConTeXt Lab. Use when adding template resources, investigating bidi or missing glyphs, or validating generated PDF output with the ConTeXt LMTX connector.
+description: Work on Persian text, variable fonts, emoji fallback, media, sources and portable ConTeXt exports in ConTeXt Studio. Use when adding template resources, investigating bidi or missing glyphs, or validating generated PDF output with the ConTeXt LMTX connector.
 ---
 
-# Persian and portable resources in ConTeXt Lab
+# Persian and portable resources in ConTeXt Studio
 
 Read the current code before editing. Use [AdvancedKit's canonical workflow](https://github.com/seyalco/ConTeXt-AdvancedKit/blob/main/skills/fa/SKILL.md) and its references for Persian shaping, mixed-direction text, fonts, emoji, resource layout and portable compilation. If that checkout is available locally, read its skill directly. Do not assume instructions from an older snapshot still match changed setup files.
 
@@ -38,7 +38,7 @@ For migrations, use [the project migration skill](../SKILL.md). AdvancedKit's or
 1. Run `npm --prefix web run build`, `go test -race ./...`, `go vet ./...` and relevant browser tests.
 2. Compile the exact Go-generated source, not just a hand-written substitute.
 3. For MCP, send complete source plus base64 assets under plain filenames. To test nested project paths, reconstruct their exact directories inside the isolated job with a trusted Lua bootstrap; do not flatten paths and claim the original export was tested. Omit empty asset values (the connector rejects them); create empty setup files in the bootstrap. For larger file sets, a single Lua bundle loaded with `dofile` can reconstruct the exact text files, leaving font assets as separate plain files. This also keeps backslash-heavy TeX strings out of an inline TeX/Lua block. Do not assume this chat's connector credentials are available to the standalone app.
-4. Inspect the engine's actual warnings and render the PDF. Check connected Persian letters, `ConTeXt Lab`, `۱۲۳۴`, footnotes, captions and `😀 👋 🌍 🚀 ✨ 💡 ❤️`.
+4. Inspect the engine's actual warnings and render the PDF. Check connected Persian letters, `ConTeXt Studio`, `۱۲۳۴`, footnotes, captions and `😀 👋 🌍 🚀 ✨ 💡 ❤️`.
 5. State which engine/resources were tested and which runtime path remains untested. Remote MCP compilation does not validate local Podman provisioning.
 
 The standard nested-file Persian entry (with fonts under format-1 `Sources/Fonts`) and the Persian starter were compiled and visually inspected with ConTeXt `2026.07.29 11:46`, AdvancedKit Vazirmatn and a representative Twemoji subset on 2026-10-27. It is not proof of every font, every emoji sequence or the full AdvancedKit output variants. Do not commit ephemeral download URLs or user credentials as test fixtures.

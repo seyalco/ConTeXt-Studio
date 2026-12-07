@@ -2,7 +2,7 @@ package build
 
 import (
 	"context"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,15 +102,20 @@ func TestCompilerConfigurationAndFailClosed(t *testing.T) {
 // This opt-in check executes the real engine through the sandbox on a host that
 // provides standalone LMTX and unprivileged namespaces; ordinary CI skips it.
 func TestRealBubblewrapWhenConfigured(t *testing.T) {
-	root := os.Getenv("CONTEXT_LAB_TEST_ROOT")
+	root := os.Getenv("CONTEXT_STUDIO_TEST_ROOT")
 	if root == "" {
-		t.Skip("set CONTEXT_LAB_TEST_ROOT to test a real local LMTX installation")
+		root = os.Getenv("CONTEXT_LAB_TEST_ROOT")
+	}
+	if root == "" {
+		t.Skip("set CONTEXT_STUDIO_TEST_ROOT to test a real local LMTX installation")
 	}
 	w := workspace.Starter()
 	p := workspace.SelectedProject(w.Books[0], w.Templates[0], "book")
 	if p.Err != nil {
 		t.Fatal(p.Err)
 	}
+	p.Files["sources/images/"+workspace.StarterAssetID] = workspace.StarterAssetPNG()
+	p = workspace.OrganizeResources(p, w.Templates[0])
 	result, err := (Bubblewrap{Root: root}).Build(context.Background(), Input{Source: p.Main, Files: p.Files})
 	if err != nil || !result.Success {
 		t.Fatalf("real sandbox build: %v\n%s", err, result.Log)

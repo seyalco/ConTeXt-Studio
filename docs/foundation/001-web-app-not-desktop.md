@@ -6,7 +6,7 @@
 
 ## Decision
 
-ConTeXt Lab is a **web app** that runs on `localhost` by default and, **when the user wants it**, is reachable over a server (LAN/VPS) with remote login. A **separate desktop UI with its own interface code is never built.**
+ConTeXt Studio is a **web app** that runs on `localhost` by default and, **when the user wants it**, is reachable over a server (LAN/VPS) with remote login. A **separate desktop UI with its own interface code is never built.**
 
 ## Why
 

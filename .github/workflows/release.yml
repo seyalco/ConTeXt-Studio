@@ -1,24 +1,12 @@
 name: Release
 
-# Publishes a release without anyone having to do it by hand.
-#
-#   * Every push to the main branch that touches code is verified, versioned
-#     and published. Documentation-only pushes are ignored.
-#   * workflow_dispatch picks the version bump explicitly (patch/minor/major)
-#     for when a deliberate release is wanted instead of the automatic one.
-#
-# The version comes from the newest `v*` tag; until the first tag exists it
-# comes from web/package.json, so the first release is the version the code
-# already declares. Conventional-commit subjects (`feat:`, `!:` or a
-# `BREAKING CHANGE` footer) raise the automatic bump from patch to minor or
-# major; otherwise every release is a patch.
-
 on:
   push:
     branches: [main]
     paths-ignore:
       - "**.md"
       - "docs/**"
+      - "site/**"
   workflow_dispatch:
     inputs:
       release_type:
@@ -34,21 +22,16 @@ on:
 permissions:
   contents: write
 
-# Never let two releases compute the same version at once.
 concurrency:
-  group: context-lab-release
+  group: context-studio-release
   cancel-in-progress: false
 
 jobs:
   release:
-    # Pinned rather than `ubuntu-latest`, which GitHub moved to Ubuntu 26 on
-    # 2026-10-19, so the runner image — including the preinstalled browser the
-    # e2e suite runs against — stays the one this pipeline was verified on.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
-          # Tags must be visible for version computation.
           fetch-depth: 0
 
       - uses: actions/setup-go@v5
@@ -62,19 +45,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # --- verification: exactly the gates CI applies, so a release only ever
-      # ships code that would have passed on main anyway. ---
       - run: npm --prefix web ci
       - run: npm --prefix web run build
       - run: test -z "$(gofmt -l cmd internal web/assets.go)"
       - run: go vet ./...
       - run: go test -race ./...
-      # Playwright's own browser is deliberately not downloaded:
-      # `playwright install` hangs indefinitely under Node 26, which is now the
-      # required version, and the runner image already ships Chrome. Running the
-      # suite against that browser also matches how it is run locally
-      # (playwright.config.ts honours CHROMIUM_PATH), so CI and local execution
-      # go through the same engine.
       - name: Locate the runner's browser
         id: browser
         run: |
@@ -143,12 +118,12 @@ jobs:
           set -euo pipefail
           mkdir -p dist-release
           for arch in amd64 arm64; do
-            name="context-lab-${VERSION}-linux-${arch}"
+            name="context-studio-${VERSION}-linux-${arch}"
             mkdir -p "dist-release/${name}"
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
               go build -trimpath -ldflags="-s -w" \
-              -o "dist-release/${name}/context-lab" ./cmd/context-lab
-            cp README.md "dist-release/${name}/"
+              -o "dist-release/${name}/context-studio" ./cmd/context-studio
+            cp README.md LICENSE THIRD_PARTY_NOTICES.md compose.yaml "dist-release/${name}/"
             tar -C dist-release -czf "dist-release/${name}.tar.gz" "$name"
             rm -rf "dist-release/${name}"
           done
@@ -167,6 +142,6 @@ jobs:
           fi
           gh release create "$VERSION" dist-release/*.tar.gz dist-release/checksums.txt \
             --target "$GITHUB_SHA" \
-            --title "ConTeXt Lab $VERSION" \
+            --title "ConTeXt Studio $VERSION" \
             --generate-notes
           echo "Published $VERSION"

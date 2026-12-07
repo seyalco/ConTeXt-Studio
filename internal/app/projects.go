@@ -12,8 +12,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/build"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/build"
+	"github.com/seyalco/ConTeXt-Studio/internal/media"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 // Projects owns independent stores. Selection belongs to a request, never global
@@ -69,7 +70,7 @@ func OpenProjects(root, legacy string, runner build.Runner) (*Projects, error) {
 			return nil, err
 		}
 		if _, err = os.Stat(filepath.Join(temp, "workspace.json")); errors.Is(err, os.ErrNotExist) {
-			if _, err = store.Save(workspace.Starter()); err != nil {
+			if err = seedStarterWorkspace(temp, store); err != nil {
 				return nil, err
 			}
 		}
@@ -94,7 +95,7 @@ func OpenProjects(root, legacy string, runner build.Runner) (*Projects, error) {
 		if seedErr != nil {
 			return nil, seedErr
 		}
-		if _, seedErr = store.Save(workspace.Starter()); seedErr != nil {
+		if seedErr = seedStarterWorkspace(temp, store); seedErr != nil {
 			return nil, seedErr
 		}
 		if seedErr = writeProjectInfo(temp, "Welcome"); seedErr != nil {
@@ -207,6 +208,15 @@ func (p *Projects) List() (ProjectList, error) {
 	sort.Slice(result.Projects, func(i, j int) bool { return result.Projects[i].Name < result.Projects[j].Name })
 	return result, nil
 }
+func seedStarterWorkspace(dir string, store *workspace.Store) error {
+	assets := &media.Store{Root: filepath.Join(dir, "assets")}
+	if err := assets.Seed(workspace.StarterAssetID, workspace.StarterAssetName, workspace.StarterAssetPNG()); err != nil {
+		return err
+	}
+	_, err := store.Save(workspace.Starter())
+	return err
+}
+
 func (p *Projects) Create(name string) (ProjectInfo, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -228,7 +238,7 @@ func (p *Projects) Create(name string) (ProjectInfo, error) {
 	if err != nil {
 		return ProjectInfo{}, err
 	}
-	if _, err = store.Save(workspace.Starter()); err != nil {
+	if err = seedStarterWorkspace(temp, store); err != nil {
 		return ProjectInfo{}, err
 	}
 	if err = writeProjectInfo(temp, name); err != nil {

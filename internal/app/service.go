@@ -15,12 +15,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/build"
-	"github.com/seyalco/ConTeXt-Lab/internal/media"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/build"
+	"github.com/seyalco/ConTeXt-Studio/internal/media"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 var ErrBusy = errors.New("a build is already running; try again when it finishes")
+var ErrAssetInUse = errors.New("asset is currently used by a book or template")
 
 type Service struct {
 	projectID string
@@ -214,6 +215,63 @@ func (s *Service) UploadAsset(name string, data []byte) (media.Asset, error) {
 	return s.media.Upload(name, data)
 }
 func (s *Service) Asset(id string) ([]byte, error) { return s.media.Read(id) }
+func (s *Service) RenameAsset(id, name string) (media.Asset, error) {
+	return s.media.Rename(id, name)
+}
+
+// DeleteAsset removes an unreferenced asset from the project library and detaches
+// any folder mapping if the asset is not actively used in any book or template.
+func (s *Service) DeleteAsset(id string) error {
+	if !media.ValidID(id) {
+		return os.ErrNotExist
+	}
+	value, err := s.store.Load()
+	if err != nil {
+		return err
+	}
+	usages := []string{}
+	for _, b := range value.Books {
+		for _, figID := range append(workspace.BookFigureIDs(b), b.Images...) {
+			if figID == id {
+				usages = append(usages, fmt.Sprintf("book %q", b.Title))
+				break
+			}
+		}
+		for _, e := range b.Entries {
+			if e.Cover.ImageID == id {
+				usages = append(usages, fmt.Sprintf("cover of %q (%s)", b.Title, e.Name))
+			}
+		}
+	}
+	for _, t := range value.Templates {
+		if t.CoverDefaults.ImageID == id {
+			usages = append(usages, fmt.Sprintf("template cover %q", t.Name))
+		}
+		for _, aid := range append(t.Assets, t.Images...) {
+			if aid == id {
+				usages = append(usages, fmt.Sprintf("template %q", t.Name))
+				break
+			}
+		}
+	}
+	if len(usages) > 0 {
+		return fmt.Errorf("%w (%s); detach it first", ErrAssetInUse, strings.Join(usages, ", "))
+	}
+	folderChanged := false
+	for i := range value.Templates {
+		if _, ok := value.Templates[i].AssetFolders[id]; ok {
+			delete(value.Templates[i].AssetFolders, id)
+			folderChanged = true
+		}
+	}
+	if err := s.media.Delete(id); err != nil {
+		return err
+	}
+	if folderChanged {
+		_, _ = s.store.Save(value)
+	}
+	return nil
+}
 
 // Export and Build consume exactly the same standardized project snapshot.
 func (s *Service) Export(id string, revision uint64) ([]byte, error) {
@@ -232,7 +290,7 @@ func (s *Service) Export(id string, revision uint64) ([]byte, error) {
 	archive := zip.NewWriter(&buf)
 	files := project.Files
 	files["main.tex"] = []byte(project.Main)
-	files["README.txt"] = []byte("ConTeXt Lab component-local project v2\nCompile from the project root: context main.tex\nsetups/: shared design, with tag folders for differences. section/: independent language content. sources/: portable resources. targets/: alternative entry/output wrappers (compile from the root).\n")
+	files["README.txt"] = []byte("ConTeXt Studio component-local project v2\nCompile from the project root: context main.tex\nsetups/: shared design, with tag folders for differences. section/: independent language content. sources/: portable resources. targets/: alternative entry/output wrappers (compile from the root).\n")
 	names := make([]string, 0, len(files))
 	for name := range files {
 		names = append(names, name)
@@ -389,8 +447,28 @@ func (s *Service) ConfigureCompiler(root string) error {
 	}
 	return errors.New("this compiler cannot be configured from the app")
 }
+func (s *Service) InstallCompiler(ctx context.Context, targetDir string) (build.Readiness, error) {
+	if installer, ok := s.runner.(interface {
+		Install(context.Context, string, string) (build.Readiness, error)
+	}); ok {
+		return installer.Install(ctx, targetDir, "")
+	}
+	return s.CompilerStatus(ctx), errors.New("automatic compiler provisioning is unavailable on this runner")
+}
+func (s *Service) BuildStatus() build.LiveStatus {
+	if live, ok := s.runner.(interface{ LiveStatus() build.LiveStatus }); ok {
+		return live.LiveStatus()
+	}
+	return build.LiveStatus{}
+}
+func (s *Service) CancelBuild() bool {
+	if canceller, ok := s.runner.(interface{ Cancel() bool }); ok {
+		return canceller.Cancel()
+	}
+	return false
+}
 func (s *Service) TestCompiler(ctx context.Context) (BuildResult, error) {
-	result, err := s.runner.Build(ctx, build.Input{Source: "\\starttext\nConTeXt Lab compiler is ready.\n\\stoptext\n"})
+	result, err := s.runner.Build(ctx, build.Input{Source: "\\starttext\nConTeXt Studio compiler is ready.\n\\stoptext\n"})
 	if err != nil {
 		return BuildResult{}, err
 	}

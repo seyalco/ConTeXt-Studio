@@ -82,4 +82,14 @@ test("sign out ends the session and a wrong password is refused", async ({
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.locator(".topbar")).toBeVisible();
   expect((await page.request.get(`${AUTH}/api/workspace`)).status()).toBe(200);
+
+  // Admin can open the Team & Access drawer, add a viewer account, and inspect the audit log.
+  await page.getByRole("button", { name: "Team & Access", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Signed in as ada/ })).toBeVisible();
+  await page.getByLabel("New account username", { exact: true }).fill("grace");
+  await page.getByLabel("New account password", { exact: true }).fill("viewer pass phrase");
+  await page.getByLabel("New account role", { exact: true }).selectOption("viewer");
+  await page.getByRole("button", { name: "Add member", exact: true }).click();
+  await expect(page.locator(".team-user-list")).toContainText("grace");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
 });

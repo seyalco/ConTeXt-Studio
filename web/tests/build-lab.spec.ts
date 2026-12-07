@@ -23,7 +23,7 @@ test("Build lab configures and tests a compiler, builds the selected variant and
   await page.goto("/");
   const worlds = page.getByRole("navigation", {name: "Workspace"});
   await worlds.getByRole("button", {name: /Build.*Outputs/}).click();
-  await expect(page.getByRole("heading", {name: "Build lab."})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Build studio."})).toBeVisible();
   await page.getByLabel("LMTX installation folder").fill("/home/example/lmtx");
   await expect(page.locator(".build-setup").getByRole("button", {name:"Build PDF",exact:true})).toBeDisabled();
   await page.getByRole("button", {name:"Save compiler folder"}).click();

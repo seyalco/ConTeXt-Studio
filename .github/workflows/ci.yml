@@ -5,9 +5,6 @@ on:
   pull_request:
 jobs:
   validate:
-    # Pinned rather than `ubuntu-latest`, which GitHub moved to Ubuntu 26 on
-    # 2026-10-19, so the runner image — including the preinstalled browser the
-    # e2e suite runs against — stays the one this pipeline was verified on.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -25,13 +22,7 @@ jobs:
       - run: test -z "$(gofmt -l cmd internal web/assets.go)"
       - run: go vet ./...
       - run: go test -race ./...
-      - run: go build -trimpath -o bin/context-lab ./cmd/context-lab
-      # Playwright's own browser is deliberately not downloaded:
-      # `playwright install` hangs indefinitely under Node 26, which is now the
-      # required version, and the runner image already ships Chrome. Running the
-      # suite against that browser also matches how it is run locally
-      # (playwright.config.ts honours CHROMIUM_PATH), so CI and local execution
-      # go through the same engine.
+      - run: go build -trimpath -o bin/context-studio ./cmd/context-studio
       - name: Locate the runner's browser
         id: browser
         run: |
@@ -47,7 +38,12 @@ jobs:
       - run: npm --prefix web run test:e2e
         env:
           CHROMIUM_PATH: ${{ steps.browser.outputs.path }}
+      - name: Build documentation site
+        if: hashFiles('site/package-lock.json') != ''
+        run: |
+          npm --prefix site ci
+          npm --prefix site run build
       - uses: actions/upload-artifact@v4
         with:
-          name: context-lab-linux-amd64
-          path: bin/context-lab
+          name: context-studio-linux-amd64
+          path: bin/context-studio

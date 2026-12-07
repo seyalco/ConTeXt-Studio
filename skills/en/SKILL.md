@@ -1,6 +1,6 @@
 ---
 name: context-english
-description: Edit and verify English ConTeXt Lab manuscripts, left-to-right typography and portable template resources using the AdvancedKit component-local structure.
+description: Edit and verify English ConTeXt Studio manuscripts, left-to-right typography and portable template resources using the AdvancedKit component-local structure.
 ---
 
 # English Lab workflow

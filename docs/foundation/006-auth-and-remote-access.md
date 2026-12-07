@@ -7,7 +7,7 @@
 ## Decision
 
 1. **Default: loopback only** (`127.0.0.1`), no login — today's behaviour, kept for a single local user.
-2. **Any non-loopback bind requires auth:** if `CONTEXT_LAB_BIND` is a network address and auth is not enabled, the service **does not start** and reports a clear error.
+2. **Any non-loopback bind requires auth:** if `CONTEXT_STUDIO_BIND` is a network address and auth is not enabled, the service **does not start** and reports a clear error.
 3. **The product is multi-user.** Accounts live in a dedicated store at the data root (never in `workspace.json`), with **argon2id/bcrypt** hashes and these roles:
    - **`admin`** — created during `setup`/first run; manages users and roles, system settings, compiler config, backups, and has access to every project.
    - **`member`** — works in the projects they are granted (initially: all projects, the trusted-team default); reads, writes and builds within their permissions.

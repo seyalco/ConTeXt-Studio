@@ -6,8 +6,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/app"
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/app"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 func TestProjectRoutingPinsWritesAndPDFs(t *testing.T) {

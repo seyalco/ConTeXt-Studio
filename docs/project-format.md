@@ -1,4 +1,4 @@
-# Standard ConTeXt Lab project, format 2
+# Standard ConTeXt Studio project, format 2
 
 The application follows AdvancedKit’s shared-parent/local-tag-folder structure. Lab’s Go resolver performs file selection; the standalone kit uses its Python builder. The application defines a supported project structure. StarterKit and AdvancedKit inform its separation of design, resources and language-specific content. Compatibility means a reviewed mapping of their concepts and assets; it does not mean arbitrary existing loaders are interpreted automatically.
 

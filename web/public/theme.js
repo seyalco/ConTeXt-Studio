@@ -3,7 +3,9 @@
 (() => {
   let preference;
   try {
-    preference = localStorage.getItem("context-lab-theme");
+    preference =
+      localStorage.getItem("context-studio-theme") ||
+      localStorage.getItem("context-lab-theme");
   } catch {}
   document.documentElement.dataset.theme =
     preference === "light" || preference === "dark"

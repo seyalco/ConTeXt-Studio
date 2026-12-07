@@ -14,7 +14,7 @@ The software must be **AI-friendly**: an agent must be able to reach its capabil
    - no interactive prompts in non-TTY mode; a `--yes` flag;
    - **dry-run by default** for destructive operations with `--apply`;
    - content accepted from `stdin` (pipe-friendly).
-2. **MCP** as the standard for connecting AI clients: first `context-lab mcp` (stdio, for local agents), later `/mcp` on the server **only with a scoped token**. Tools are **domain-shaped**: read (`list_projects`, `get_page`, `search_content`, `project_structure`, `doctor`), write (`propose_page_edit` + `apply_changes`, `create_tag_version`, `set_compile_tags`), run (`start_build`, `build_status`, `get_build_log`, `cancel_build`), output (`get_pdf`, `export_zip`).
+2. **MCP** as the standard for connecting AI clients: first `context-studio mcp` (stdio, for local agents), later `/mcp` on the server **only with a scoped token**. Tools are **domain-shaped**: read (`list_projects`, `get_page`, `search_content`, `project_structure`, `doctor`), write (`propose_page_edit` + `apply_changes`, `create_tag_version`, `set_compile_tags`), run (`start_build`, `build_status`, `get_build_log`, `cancel_build`), output (`get_pdf`, `export_zip`).
 3. **Safety boundaries (non-negotiable):**
    - read/write scope at the token level; `read-only` by default;
    - every write operation first returns a **proposal + diff** and is applied via `apply_changes`;

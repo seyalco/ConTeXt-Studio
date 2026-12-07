@@ -1,0 +1,210 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/seyalco/ConTeXt-Studio/internal/app"
+	"github.com/seyalco/ConTeXt-Studio/internal/build"
+	"github.com/seyalco/ConTeXt-Studio/internal/cli"
+	"github.com/seyalco/ConTeXt-Studio/internal/server"
+	"github.com/seyalco/ConTeXt-Studio/web"
+)
+
+func isLoopback(bind string) bool {
+	if strings.EqualFold(bind, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(bind)
+	return ip != nil && ip.IsLoopback()
+}
+
+func browseURL(bind string, port int) string {
+	host := bind
+	if ip := net.ParseIP(bind); bind == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func openURL(target string) error {
+	var command *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		command = exec.Command("open", target)
+	case "windows":
+		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+	default:
+		browser, err := exec.LookPath("xdg-open")
+		if err != nil {
+			return err
+		}
+		command = exec.Command(browser, target)
+	}
+	return command.Start()
+}
+
+func isTTY() bool {
+	info, err := os.Stdin.Stat()
+	return err == nil && (info.Mode()&os.ModeCharDevice) != 0
+}
+
+func resolveAuthPath(projectsDir, primary, legacy string) string {
+	primaryPath := filepath.Join(projectsDir, primary)
+	if _, err := os.Stat(primaryPath); err == nil {
+		return primaryPath
+	}
+	legacyPath := filepath.Join(projectsDir, legacy)
+	if _, err := os.Stat(legacyPath); err == nil {
+		return legacyPath
+	}
+	return primaryPath
+}
+
+func runServe(args []string) error {
+	defaultRoot, legacy, err := cli.DefaultProjectsRoot()
+	if err != nil {
+		return err
+	}
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	projectsDir := fs.String("projects-dir", cli.Env("CONTEXT_STUDIO_PROJECTS", "CONTEXT_LAB_PROJECTS", defaultRoot), "Folder containing independent ConTeXt Studio projects")
+	openFlag := fs.Bool("open", false, "Open the studio in the default browser once the server is listening")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	openBrowser := *openFlag
+	portStr := cli.Env("CONTEXT_STUDIO_PORT", "CONTEXT_LAB_PORT", "3321")
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return errors.New("CONTEXT_STUDIO_PORT must be between 1 and 65535")
+	}
+	bind := cli.Env("CONTEXT_STUDIO_BIND", "CONTEXT_LAB_BIND", "127.0.0.1")
+	if bind == "" {
+		bind = "127.0.0.1"
+	}
+	exposed := !isLoopback(bind)
+	authEnv := cli.Env("CONTEXT_STUDIO_AUTH", "CONTEXT_LAB_AUTH", "")
+	authRequired := exposed || authEnv == "1"
+	authority := net.JoinHostPort(bind, strconv.Itoa(port))
+	listener, err := net.Listen("tcp", authority)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+
+	image := cli.Env("CONTEXT_STUDIO_IMAGE", "CONTEXT_LAB_IMAGE", "")
+	runner := build.NewCompiler(*projectsDir, image)
+	projects, err := app.OpenProjects(*projectsDir, legacy, runner)
+	if err != nil {
+		return err
+	}
+	origin := cli.Env("CONTEXT_STUDIO_DEV_ORIGIN", "CONTEXT_LAB_DEV_ORIGIN", "")
+	if origin != "" && origin != "http://127.0.0.1:5173" {
+		return errors.New("CONTEXT_STUDIO_DEV_ORIGIN must be http://127.0.0.1:5173")
+	}
+
+	var opts []server.Option
+	if authRequired {
+		tlsOn := cli.Env("CONTEXT_STUDIO_TLS", "CONTEXT_LAB_TLS", "") == "1"
+		layer, err := server.NewAuth(
+			resolveAuthPath(*projectsDir, ".context-studio-auth.json", ".context-lab-auth.json"),
+			resolveAuthPath(*projectsDir, ".context-studio-audit.log", ".context-lab-audit.log"),
+			true,
+			tlsOn,
+		)
+		if err != nil {
+			return fmt.Errorf("cannot start with authentication: %w", err)
+		}
+		opts = append(opts, server.WithAuth(layer))
+		if host := cli.Env("CONTEXT_STUDIO_HOST", "CONTEXT_LAB_HOST", ""); host != "" {
+			opts = append(opts, server.WithPublicNames(host))
+		} else {
+			opts = append(opts, server.WithPublicNames())
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	httpServer := &http.Server{
+		Handler:           server.NewProjects(projects, web.Files(), authority, origin, opts...),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	done := make(chan error, 1)
+	go func() { done <- httpServer.Serve(listener) }()
+	log.Printf("ConTeXt Studio: http://%s", authority)
+	if authRequired {
+		log.Printf("Sign-in is required (first run opens administrator setup)")
+	}
+	if openBrowser {
+		page := browseURL(bind, port)
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			if err := openURL(page); err != nil {
+				log.Printf("Cannot open a browser (%v); open %s yourself", err, page)
+			}
+		}()
+	}
+	listing, _ := projects.List()
+	log.Printf("Projects folder: %s", listing.Root)
+	select {
+	case err := <-done:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		defer cancel()
+		if err = httpServer.Shutdown(shutdown); err != nil {
+			_ = httpServer.Close()
+		}
+	}
+	return nil
+}
+
+func main() {
+	args := os.Args[1:]
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
+		args = []string{"help"}
+	}
+	if len(args) > 0 && cli.IsSubcommand(args[0]) {
+		defaultRoot, legacy, err := cli.DefaultProjectsRoot()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(cli.ExitUserError)
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := cli.Run(ctx, cli.Config{
+			ProjectsDir: cli.Env("CONTEXT_STUDIO_PROJECTS", "CONTEXT_LAB_PROJECTS", defaultRoot),
+			LegacyDir:   legacy,
+			Image:       cli.Env("CONTEXT_STUDIO_IMAGE", "CONTEXT_LAB_IMAGE", ""),
+			In:          os.Stdin,
+			Out:         os.Stdout,
+			Err:         os.Stderr,
+			IsTTY:       isTTY(),
+		}, args)
+		stop()
+		os.Exit(code)
+	}
+	if len(args) > 0 && args[0] == "serve" {
+		args = args[1:]
+	}
+	if err := runServe(args); err != nil {
+		log.Fatal(err)
+	}
+}

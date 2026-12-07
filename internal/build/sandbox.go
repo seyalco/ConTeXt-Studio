@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/seyalco/ConTeXt-Lab/internal/workspace"
+	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 // Bubblewrap executes the existing standalone LMTX installation in isolated,
@@ -200,7 +200,7 @@ func (b Bubblewrap) Build(parent context.Context, input Input) (Result, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, limit, args...)
 	cmd.WaitDelay = 3 * time.Second
-	log := &tailWriter{}
+	log := &tailWriter{onWrite: input.OnLog}
 	cmd.Stdout = log
 	cmd.Stderr = log
 	err = cmd.Run()

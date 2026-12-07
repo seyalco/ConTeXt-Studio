@@ -389,12 +389,19 @@ func (s *Server) configureCompiler(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Root string `json:"root"`
+		Mode string `json:"mode"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	if err := s.service.ConfigureCompiler(req.Root); err != nil {
+	var err error
+	if strings.EqualFold(strings.TrimSpace(req.Mode), "path") {
+		err = s.service.ConfigureCompilerPath()
+	} else {
+		err = s.service.ConfigureCompiler(req.Root)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), 400)
 		return
 	}

@@ -66,12 +66,19 @@ test("Transparent step-by-step Setup & Uninstall wizard shows exact paths, URLs,
   await expect(
     page.getByRole("heading", { name: "Welcome to ConTeXt Studio" }),
   ).toBeVisible();
+  await expect(
+    page.locator(".terminal-cmd-list"),
+  ).toContainText("context");
+  await expect(
+    page.locator(".terminal-cmd-list"),
+  ).toContainText("bwrap");
   await page
     .getByRole("button", { name: /Continue: Choose Components/ })
     .click();
   await expect(
     page.getByRole("heading", { name: "Choose what to install & where" }),
   ).toBeVisible();
+  // Default is terminal PATH / manual mode (zero forced downloads)
   await page
     .getByRole("button", { name: /Continue: Review Exact Plan/ })
     .click();
@@ -81,6 +88,18 @@ test("Transparent step-by-step Setup & Uninstall wizard shows exact paths, URLs,
   await expect(page.locator(".installer-manifest")).toContainText(
     "context-studio.desktop",
   );
+  await expect(page.locator(".installer-manifest")).toContainText(
+    "Terminal PATH discovery (zero downloads)",
+  );
+
+  // Opting into optional standalone download transparently shows exact URL
+  await page.getByRole("button", { name: "← Back", exact: true }).click();
+  await page
+    .getByRole("radio", { name: /Download & set up official standalone ConTeXt LMTX/ })
+    .check();
+  await page
+    .getByRole("button", { name: /Continue: Review Exact Plan/ })
+    .click();
   await expect(page.locator(".installer-manifest")).toContainText(
     "lmtx.pragma-ade.com/install-lmtx/",
   );

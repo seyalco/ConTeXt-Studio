@@ -2746,8 +2746,109 @@ kbd {
   border-color: var(--danger-text);
   background: var(--danger-surface);
 }
-.installer-option-card input[type="checkbox"] {
+.installer-option-card input[type="checkbox"],
+.installer-option-card input[type="radio"] {
   margin-top: 3px;
+}
+.installer-option-card.is-selected {
+  border-color: var(--accent);
+  background: var(--selection);
+}
+.installer-engine-group {
+  display: grid;
+  gap: var(--sp-2);
+}
+.engine-group-title {
+  font-size: var(--fs-sm);
+  color: var(--ink);
+}
+.terminal-cmd-panel {
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-4);
+  display: grid;
+  gap: var(--sp-3);
+}
+.terminal-cmd-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.terminal-cmd-header p {
+  margin: var(--sp-1) 0 0;
+}
+.terminal-cmd-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.terminal-cmd-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+}
+.terminal-cmd-row small {
+  display: block;
+  color: var(--muted-strong);
+  font-size: var(--fs-xs);
+}
+.terminal-cmd-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.terminal-cmd-path {
+  font-size: var(--fs-2xs);
+  color: var(--muted-strong);
+  overflow-wrap: anywhere;
+}
+.manual-hints {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-xs);
+}
+.manual-hints ul {
+  margin: var(--sp-2) 0 0;
+  padding-inline-start: var(--sp-5);
+  display: grid;
+  gap: var(--sp-1);
+}
+.compiler-cmd-chips {
+  list-style: none;
+  margin: var(--sp-2) 0 var(--sp-3);
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.compiler-cmd-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  font-size: var(--fs-xs);
+}
+.compiler-cmd-chip.is-found {
+  border-color: var(--accent);
+}
+.compiler-cmd-chip span {
+  color: var(--muted-strong);
+  overflow-wrap: anywhere;
+  text-align: end;
 }
 .installer-option-card p {
   margin: var(--sp-1) 0 0;

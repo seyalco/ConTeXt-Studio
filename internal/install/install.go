@@ -20,25 +20,28 @@ import (
 var iconSizes = []string{"16", "32", "48", "64", "128", "256"}
 
 type Status struct {
-	Platform             string   `json:"platform"`
-	Arch                 string   `json:"arch"`
-	ExecutablePath       string   `json:"executable_path"`
-	UserBinPath          string   `json:"user_bin_path"`
-	UserBinInstalled     bool     `json:"user_bin_installed"`
-	SystemManaged        bool     `json:"system_managed"`
-	DesktopEntryPath     string   `json:"desktop_entry_path"`
-	DesktopInstalled     bool     `json:"desktop_installed"`
-	UserDesktopInstalled bool     `json:"user_desktop_installed"`
-	IconsInstalled       bool     `json:"icons_installed"`
-	ManagedLMTXDir       string   `json:"managed_lmtx_dir"`
-	ManagedLMTXInstalled bool     `json:"managed_lmtx_installed"`
-	ManagedLMTXBytes     int64    `json:"managed_lmtx_bytes"`
-	LMTXDownloadURL      string   `json:"lmtx_download_url"`
-	PlannedFiles         []string `json:"planned_files"`
-	ProjectsDir          string   `json:"projects_dir"`
-	ProjectsExist        bool     `json:"projects_exist"`
-	HasBwrap             bool     `json:"has_bwrap"`
-	HasPrlimit           bool     `json:"has_prlimit"`
+	Platform             string               `json:"platform"`
+	Arch                 string               `json:"arch"`
+	ExecutablePath       string               `json:"executable_path"`
+	UserBinPath          string               `json:"user_bin_path"`
+	UserBinInstalled     bool                 `json:"user_bin_installed"`
+	SystemManaged        bool                 `json:"system_managed"`
+	DesktopEntryPath     string               `json:"desktop_entry_path"`
+	DesktopInstalled     bool                 `json:"desktop_installed"`
+	UserDesktopInstalled bool                 `json:"user_desktop_installed"`
+	IconsInstalled       bool                 `json:"icons_installed"`
+	ManagedLMTXDir       string               `json:"managed_lmtx_dir"`
+	ManagedLMTXInstalled bool                 `json:"managed_lmtx_installed"`
+	ManagedLMTXBytes     int64                `json:"managed_lmtx_bytes"`
+	LMTXDownloadURL      string               `json:"lmtx_download_url"`
+	PlannedFiles         []string             `json:"planned_files"`
+	ProjectsDir          string               `json:"projects_dir"`
+	ProjectsExist        bool                 `json:"projects_exist"`
+	HasBwrap             bool                 `json:"has_bwrap"`
+	HasPrlimit           bool                 `json:"has_prlimit"`
+	HasContextOnPath     bool                 `json:"has_context_on_path"`
+	ContextPath          string               `json:"context_path,omitempty"`
+	TerminalCommands     []build.CommandCheck `json:"terminal_commands"`
 }
 
 type UninstallOptions struct {
@@ -133,8 +136,22 @@ func Inspect(projectsDir string) Status {
 		lmtxBytes = dirSize(lmtxDir)
 	}
 
-	_, bwrapErr := exec.LookPath("bwrap")
-	_, prlimitErr := exec.LookPath("prlimit")
+	termCmds := build.InspectTerminalCommands()
+	hasBwrap := false
+	hasPrlimit := false
+	hasContextOnPath := false
+	contextPath := ""
+	for _, c := range termCmds {
+		switch c.Name {
+		case "bwrap":
+			hasBwrap = c.Found
+		case "prlimit":
+			hasPrlimit = c.Found
+		case "context":
+			hasContextOnPath = c.Found
+			contextPath = c.Path
+		}
+	}
 
 	planned := []string{}
 	if userBin != "" {
@@ -175,8 +192,11 @@ func Inspect(projectsDir string) Status {
 		PlannedFiles:         planned,
 		ProjectsDir:          projectsDir,
 		ProjectsExist:        fileExists(projectsDir),
-		HasBwrap:             bwrapErr == nil,
-		HasPrlimit:           prlimitErr == nil,
+		HasBwrap:             hasBwrap,
+		HasPrlimit:           hasPrlimit,
+		HasContextOnPath:     hasContextOnPath,
+		ContextPath:          contextPath,
+		TerminalCommands:     termCmds,
 	}
 }
 

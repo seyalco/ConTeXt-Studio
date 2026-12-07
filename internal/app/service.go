@@ -447,6 +447,12 @@ func (s *Service) ConfigureCompiler(root string) error {
 	}
 	return errors.New("this compiler cannot be configured from the app")
 }
+func (s *Service) ConfigureCompilerPath() error {
+	if c, ok := s.runner.(interface{ ConfigurePath() error }); ok {
+		return c.ConfigurePath()
+	}
+	return errors.New("this compiler cannot be configured from the app")
+}
 func (s *Service) InstallCompiler(ctx context.Context, targetDir string) (build.Readiness, error) {
 	if installer, ok := s.runner.(interface {
 		Install(context.Context, string, string) (build.Readiness, error)

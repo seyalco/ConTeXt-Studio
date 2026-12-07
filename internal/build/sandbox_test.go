@@ -99,6 +99,72 @@ func TestCompilerConfigurationAndFailClosed(t *testing.T) {
 	}
 }
 
+func TestTerminalPathDiscoveryAndSwitching(t *testing.T) {
+	// Simulate a user who manually installed `context` into a custom bin dir on PATH
+	// without the standalone tex/texmf-*/bin/ directory layout.
+	customPrefix := t.TempDir()
+	binDir := filepath.Join(customPrefix, "bin")
+	if err := os.MkdirAll(binDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctxBin := filepath.Join(binDir, "context")
+	if err := os.WriteFile(ctxBin, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("CONTEXT_STUDIO_CONTEXT_ROOT", "")
+	t.Setenv("CONTEXT_LAB_CONTEXT_ROOT", "")
+	t.Setenv("CONTEXT_ROOT", "")
+
+	// Check Bubblewrap in UsePath mode with stub bwrap/prlimit
+	limit := script(t, `isolated=no
+network=yes
+prefixbound=no
+output=
+prev=
+for arg in "$@"; do
+ case "$arg" in --unshare-all) isolated=yes;; --share-net) network=no;; esac
+ if [ "$arg" = "`+customPrefix+`" ]; then prefixbound=yes; fi
+ if [ "$prev" = '--bind' ]; then from="$arg"; fi
+ if [ "$arg" = '/output' ]; then output="$from"; fi
+ prev="$arg"
+done
+[ "$isolated" = yes ] && [ "$network" = yes ] && [ "$prefixbound" = yes ] || exit 4
+printf '%%PDF-1.7\npath-fixture\n' > "$output/document.pdf"
+`)
+	runner := Bubblewrap{UsePath: true, Executable: script(t, "exit 99\n"), LimitExecutable: limit, TempDir: t.TempDir()}
+	status := runner.Check(context.Background())
+	if !status.Ready || status.Mode != "path" || status.ContextCommand != ctxBin {
+		t.Fatalf("expected PATH-resolved readiness, got %+v", status)
+	}
+	res, err := runner.Build(context.Background(), Input{Source: `\starttext Path test \stoptext`})
+	if err != nil || !res.Success || !strings.HasPrefix(string(res.PDF), "%PDF-") {
+		t.Fatalf("PATH sandbox build failed: %+v %v", res, err)
+	}
+
+	// Verify Compiler switches cleanly between folder mode and terminal PATH mode
+	cfgDir := t.TempDir()
+	c := NewCompiler(cfgDir, "")
+	if err := c.Configure(binDir); err != nil {
+		t.Fatalf("expected direct bin dir to configure: %v", err)
+	}
+	if err := c.ConfigurePath(); err != nil {
+		t.Fatalf("ConfigurePath failed: %v", err)
+	}
+	reloaded := NewCompiler(cfgDir, "")
+	usePath, _ := reloaded.resolveTarget()
+	if !usePath {
+		t.Fatal("expected mode=path to persist across reload")
+	}
+
+	// Explicit env var stays hermetic when no config file is saved
+	t.Setenv("CONTEXT_STUDIO_CONTEXT_ROOT", filepath.Join(t.TempDir(), "does-not-exist"))
+	hermetic := NewCompiler(t.TempDir(), "")
+	if hermetic.Check(context.Background()).Ready {
+		t.Fatal("explicit env root should stay hermetic and not fall back to host PATH")
+	}
+}
+
 // This opt-in check executes the real engine through the sandbox on a host that
 // provides standalone LMTX and unprivileged namespaces; ordinary CI skips it.
 func TestRealBubblewrapWhenConfigured(t *testing.T) {

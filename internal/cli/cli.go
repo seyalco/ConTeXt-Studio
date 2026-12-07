@@ -214,18 +214,22 @@ func runDoctor(ctx context.Context, cfg Config, args []string) int {
 	}
 	status := compiler.Check(ctx)
 	listing, _ := projects.List()
+	termCmds := build.InspectTerminalCommands()
 	_, hasBwrap := exec.LookPath("bwrap")
 	_, hasPrlimit := exec.LookPath("prlimit")
 	_, hasPodman := exec.LookPath("podman")
+	_, hasContext := exec.LookPath("context")
 
 	report := map[string]any{
-		"ok":            status.Ready,
-		"os":            runtime.GOOS,
-		"arch":          runtime.GOARCH,
-		"projects_root": root,
-		"project_count": len(listing.Projects),
-		"compiler":      status,
+		"ok":                status.Ready,
+		"os":                runtime.GOOS,
+		"arch":              runtime.GOARCH,
+		"projects_root":     root,
+		"project_count":     len(listing.Projects),
+		"compiler":          status,
+		"terminal_commands": termCmds,
 		"tools": map[string]bool{
+			"context": hasContext == nil,
 			"bwrap":   hasBwrap == nil,
 			"prlimit": hasPrlimit == nil,
 			"podman":  hasPodman == nil,
@@ -235,10 +239,22 @@ func runDoctor(ctx context.Context, cfg Config, args []string) int {
 	fmt.Fprintf(&summary, "ConTeXt Studio Doctor\n")
 	fmt.Fprintf(&summary, "  Platform      : %s/%s\n", runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(&summary, "  Projects root : %s (%d projects)\n", root, len(listing.Projects))
-	fmt.Fprintf(&summary, "  Sandbox tools : bwrap=%v, prlimit=%v, podman=%v\n", hasBwrap == nil, hasPrlimit == nil, hasPodman == nil)
-	fmt.Fprintf(&summary, "  Compiler      : ready=%v (%s) — %s", status.Ready, status.Backend, status.Message)
+	fmt.Fprintf(&summary, "  Terminal PATH :\n")
+	for _, c := range termCmds {
+		state := "missing"
+		if c.Found {
+			state = c.Path
+		} else if !c.Required {
+			state = "missing (optional)"
+		}
+		fmt.Fprintf(&summary, "    %-11s : %s\n", c.Name, state)
+	}
+	fmt.Fprintf(&summary, "  Compiler      : ready=%v (%s / %s) — %s", status.Ready, status.Backend, status.Mode, status.Message)
+	if status.ContextCommand != "" {
+		fmt.Fprintf(&summary, "\n  Command       : %s", status.ContextCommand)
+	}
 	if status.Root != "" {
-		fmt.Fprintf(&summary, "\n  LMTX folder   : %s", status.Root)
+		fmt.Fprintf(&summary, "\n  Root folder   : %s", status.Root)
 	}
 	writeOutput(cfg.Out, *asJSON, report, summary.String())
 	if !status.Ready {
@@ -291,7 +307,8 @@ func runSetup(ctx context.Context, cfg Config, args []string) int {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	dir := fs.String("projects-dir", cfg.ProjectsDir, "Projects root folder")
-	lmtxDir := fs.String("lmtx-dir", "", "Existing or target standalone ConTeXt LMTX directory")
+	lmtxDir := fs.String("lmtx-dir", "", "Existing or target ConTeXt directory")
+	usePath := fs.Bool("use-path", false, "Discover the `context` command directly from your terminal PATH")
 	installLMTX := fs.Bool("install-lmtx", false, "Download and install official standalone ConTeXt LMTX if missing")
 	mirror := fs.String("mirror", "", "Optional LMTX bootstrap mirror override")
 	yes := fs.Bool("yes", false, "Non-interactive mode: accept defaults without prompting")
@@ -321,6 +338,11 @@ func runSetup(ctx context.Context, cfg Config, args []string) int {
 		return writeError(cfg.Err, cfg.Out, *asJSON, ExitUserError, err)
 	}
 
+	if *usePath {
+		if cfgErr := compiler.ConfigurePath(); cfgErr != nil {
+			return writeError(cfg.Err, cfg.Out, *asJSON, ExitUserError, cfgErr)
+		}
+	}
 	status := compiler.Check(ctx)
 	if *lmtxDir != "" && !*installLMTX {
 		if _, checkErr := os.Stat(*lmtxDir); checkErr == nil {
@@ -332,7 +354,7 @@ func runSetup(ctx context.Context, cfg Config, args []string) int {
 
 	shouldInstall := *installLMTX
 	if !status.Ready && interactive && !shouldInstall {
-		ans := ask("ConTeXt LMTX is not configured yet. Download & install standalone LMTX (GPLv3 external runtime) now? (y/N)", "y")
+		ans := ask("ConTeXt was not found on your terminal PATH yet. Download standalone ConTeXt LMTX now, or press Enter to install manually yourself? (y/N)", "n")
 		shouldInstall = strings.HasPrefix(strings.ToLower(ans), "y")
 	}
 

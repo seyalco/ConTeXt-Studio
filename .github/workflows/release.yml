@@ -130,13 +130,14 @@ jobs:
               -o "dist-release/${name}/context-studio" ./cmd/context-studio
             # Native .deb (Ubuntu / Debian / Mint) and .rpm (Fedora / RHEL / openSUSE)
             NFPM_ARCH="$arch" NFPM_VERSION="$PLAIN_VER" NFPM_BINARY="dist-release/${name}/context-studio" \
-              "$NFPM_BIN" package --config packaging/nfpm.yaml --packager deb \
+              envsubst < packaging/nfpm.yaml > "dist-release/nfpm-${arch}.yaml"
+            "$NFPM_BIN" package --config "dist-release/nfpm-${arch}.yaml" --packager deb \
               --target "dist-release/context-studio_${PLAIN_VER}_linux_${arch}.deb"
             rpm_arch="x86_64"
             if [ "$arch" = "arm64" ]; then rpm_arch="aarch64"; fi
-            NFPM_ARCH="$arch" NFPM_VERSION="$PLAIN_VER" NFPM_BINARY="dist-release/${name}/context-studio" \
-              "$NFPM_BIN" package --config packaging/nfpm.yaml --packager rpm \
+            "$NFPM_BIN" package --config "dist-release/nfpm-${arch}.yaml" --packager rpm \
               --target "dist-release/context-studio-${PLAIN_VER}-1.${rpm_arch}.rpm"
+            rm -f "dist-release/nfpm-${arch}.yaml"
             cp README.md LICENSE THIRD_PARTY_NOTICES.md compose.yaml "dist-release/${name}/"
             tar -C dist-release -czf "dist-release/${name}.tar.gz" "$name"
             rm -rf "dist-release/${name}"

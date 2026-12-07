@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { currentProject, json, payload } from "./api";
+import type { CommandCheck } from "./features/InstallerWindow";
 import type { LiveBuildStatus } from "./features/PreviewPane";
 import type { Book, BuildResult, Template } from "./types";
 
@@ -8,8 +9,11 @@ type CompilerStatus = {
   ready: boolean;
   message: string;
   backend?: string;
+  mode?: string;
   root?: string;
+  context_command?: string;
   configurable?: boolean;
+  commands?: CommandCheck[];
 };
 type Projects = { projects: { id: string; path: string }[] };
 
@@ -93,6 +97,25 @@ export function BuildLab({
       const next = await json<CompilerStatus>(
         "/api/compiler",
         payload("PUT", { root }),
+      );
+      setStatus(next);
+      setRoot(next.root || "");
+      window.dispatchEvent(new Event("compiler-configured"));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function useTerminalPath() {
+    setBusy(true);
+    setError("");
+    setTested(undefined);
+    try {
+      const next = await json<CompilerStatus>(
+        "/api/compiler",
+        payload("PUT", { mode: "path" }),
       );
       setStatus(next);
       setRoot(next.root || "");
@@ -263,19 +286,47 @@ export function BuildLab({
             <span aria-hidden="true">●</span>{" "}
             {status
               ? status.ready
-                ? "Prerequisites found"
+                ? status.mode === "path"
+                  ? "Ready via terminal PATH"
+                  : "Prerequisites found"
                 : "Setup needed"
               : "Checking…"}
           </p>
           <p className="helper">{status?.message}</p>
 
+          {!!status?.commands?.length && (
+            <ul
+              className="compiler-cmd-chips"
+              aria-label="Required terminal commands"
+            >
+              {status.commands.map((c) => (
+                <li
+                  key={c.name}
+                  className={`compiler-cmd-chip ${c.found ? "is-found" : ""}`}
+                  title={c.path || c.purpose || ""}
+                >
+                  <code>{c.name}</code>
+                  <span>
+                    {c.found
+                      ? c.path || "available"
+                      : c.required
+                        ? "missing"
+                        : "optional"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
           {status?.configurable && !status.ready && (
             <div className="auto-provision-box">
-              <strong>One-click standalone setup</strong>
+              <strong>Optional one-click standalone setup</strong>
               <p className="helper">
-                Download and configure official standalone ConTeXt LMTX
-                (Pragma ADE, GPLv3 external runtime) into your user data folder
-                automatically:
+                Prefer installing manually via your terminal (apt, dnf, TeX
+                Live, Nix)? Install <code>context</code> however you like and
+                click <strong>Use from terminal (PATH)</strong> or{" "}
+                <strong>Check again</strong>. Or download standalone ConTeXt
+                LMTX automatically:
               </p>
               <div className="actions">
                 <button
@@ -315,20 +366,32 @@ export function BuildLab({
                     setRoot(e.target.value);
                     setTested(undefined);
                   }}
-                  placeholder="/home/you/.local/share/context-studio/lmtx"
+                  placeholder="/home/you/context or leave blank for terminal PATH"
                 />
               </label>
               <p className="helper">
-                Point to any dedicated folder containing{" "}
-                <code>tex/texmf-*/bin/context</code>.
+                Optional: point to any ConTeXt folder or <code>bin</code>{" "}
+                directory, or click <strong>Use from terminal (PATH)</strong> to
+                use whichever <code>context</code> command is available in your
+                terminal.
               </p>
-              <button
-                className="button secondary"
-                disabled={busy || building || !root.trim()}
-                onClick={() => void configure()}
-              >
-                Save compiler folder
-              </button>
+              <div className="actions">
+                <button
+                  className="button secondary"
+                  disabled={busy || building || !root.trim()}
+                  onClick={() => void configure()}
+                >
+                  Save compiler folder
+                </button>
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy || building}
+                  onClick={() => void useTerminalPath()}
+                >
+                  Use from terminal (PATH)
+                </button>
+              </div>
             </>
           )}
           {rootDirty && (

@@ -2,6 +2,15 @@ import { useEffect, useState } from "react";
 import { json, payload } from "../api";
 import type { LiveBuildStatus } from "./PreviewPane";
 
+export type CommandCheck = {
+  name: string;
+  required: boolean;
+  found: boolean;
+  path?: string;
+  source?: string;
+  purpose?: string;
+};
+
 type InstallStatus = {
   platform: string;
   arch: string;
@@ -22,14 +31,20 @@ type InstallStatus = {
   projects_exist: boolean;
   has_bwrap: boolean;
   has_prlimit: boolean;
+  has_context_on_path: boolean;
+  context_path?: string;
+  terminal_commands?: CommandCheck[];
 };
 
 type CompilerStatus = {
   ready: boolean;
   message: string;
   backend?: string;
+  mode?: string;
   root?: string;
+  context_command?: string;
   configurable?: boolean;
+  commands?: CommandCheck[];
 };
 
 type Receipt = {
@@ -47,6 +62,7 @@ type StatusPayload = {
 type WizardMode = "install" | "uninstall";
 type InstallStep = 1 | 2 | 3 | 4 | 5;
 type UninstallStep = 1 | 2 | 3;
+type EngineChoice = "path" | "folder" | "download";
 
 function formatBytes(bytes: number): string {
   if (!bytes) return "0 B";
@@ -68,13 +84,20 @@ export function InstallerWindow({
   const [data, setData] = useState<StatusPayload>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [initialized, setInitialized] = useState(false);
 
-  // Install options (user sees exact targets before anything runs)
+  // Install options (user sees exact targets before anything runs; never forces download)
   const [optDesktop, setOptDesktop] = useState(true);
-  const [optLMTX, setOptLMTX] = useState(true);
+  const [engineChoice, setEngineChoice] = useState<EngineChoice>("path");
+  const [existingFolder, setExistingFolder] = useState("");
   const [lmtxTargetDir, setLmtxTargetDir] = useState("");
   const [progressSteps, setProgressSteps] = useState<
-    { id: string; label: string; state: "pending" | "running" | "done" | "error"; detail?: string }[]
+    {
+      id: string;
+      label: string;
+      state: "pending" | "running" | "done" | "error";
+      detail?: string;
+    }[]
   >([]);
   const [liveLog, setLiveLog] = useState("");
   const [installReceipt, setInstallReceipt] = useState<Receipt>();
@@ -92,11 +115,21 @@ export function InstallerWindow({
       const next = await json<StatusPayload>("/api/install/status");
       setData(next);
       setLmtxTargetDir((prev) => prev || next.install.managed_lmtx_dir);
-      if (next.compiler.ready) {
-        setOptLMTX(false);
-      }
-      if (next.install.system_managed) {
-        setOptDesktop(false);
+      if (!initialized) {
+        setInitialized(true);
+        if (next.install.system_managed) {
+          setOptDesktop(false);
+        }
+        if (next.compiler.mode === "folder" && next.compiler.ready && next.compiler.root) {
+          setEngineChoice("folder");
+          setExistingFolder(next.compiler.root);
+        } else {
+          // Default to terminal PATH / manual discovery — never force automatic downloads.
+          setEngineChoice("path");
+          if (next.compiler.root) {
+            setExistingFolder(next.compiler.root);
+          }
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -144,16 +177,28 @@ export function InstallerWindow({
         state: "pending",
       });
     }
-    if (optLMTX) {
+    if (engineChoice === "path") {
       plan.push({
-        id: "lmtx",
+        id: "engine",
+        label: "Use ConTeXt command from terminal PATH (no downloads)",
+        state: "pending",
+      });
+    } else if (engineChoice === "folder") {
+      plan.push({
+        id: "engine",
+        label: "Configure existing local ConTeXt folder",
+        state: "pending",
+      });
+    } else {
+      plan.push({
+        id: "engine",
         label: "Download & configure standalone ConTeXt LMTX (GPLv3)",
         state: "pending",
       });
     }
     plan.push({
       id: "verify",
-      label: "Verify Showcase workspace & compiler readiness",
+      label: "Verify Showcase workspace & terminal commands",
       state: "pending",
     });
     setProgressSteps(plan);
@@ -171,19 +216,64 @@ export function InstallerWindow({
     const combinedReceipt: Receipt = { installed: [], notes: [] };
     try {
       if (optDesktop) {
-        updateStep("desktop", "running", "Copying binary & writing freedesktop launcher…");
-        const res = await json<{ receipt: Receipt; install: InstallStatus; compiler: CompilerStatus }>(
-          "/api/install/desktop",
-          payload("POST", {}),
+        updateStep(
+          "desktop",
+          "running",
+          "Copying binary & writing freedesktop launcher…",
         );
+        const res = await json<{
+          receipt: Receipt;
+          install: InstallStatus;
+          compiler: CompilerStatus;
+        }>("/api/install/desktop", payload("POST", {}));
         combinedReceipt.installed?.push(...(res.receipt.installed || []));
-        setData((old) => (old ? { ...old, install: res.install, compiler: res.compiler } : old));
-        updateStep("desktop", "done", `${res.receipt.installed?.length || 0} files installed`);
+        setData((old) =>
+          old
+            ? { ...old, install: res.install, compiler: res.compiler }
+            : old,
+        );
+        updateStep(
+          "desktop",
+          "done",
+          `${res.receipt.installed?.length || 0} files installed`,
+        );
       }
 
-      if (optLMTX) {
+      if (engineChoice === "path") {
+        updateStep("engine", "running", "Checking terminal PATH for context…");
+        const comp = await json<CompilerStatus>(
+          "/api/compiler",
+          payload("PUT", { mode: "path" }),
+        );
+        setData((old) => (old ? { ...old, compiler: comp } : old));
+        window.dispatchEvent(new Event("compiler-configured"));
         updateStep(
-          "lmtx",
+          "engine",
+          "done",
+          comp.context_command
+            ? `Found ${comp.context_command}`
+            : "Set to terminal PATH mode (install `context` anytime)",
+        );
+      } else if (engineChoice === "folder") {
+        updateStep(
+          "engine",
+          "running",
+          `Checking ${existingFolder.trim()}…`,
+        );
+        const comp = await json<CompilerStatus>(
+          "/api/compiler",
+          payload("PUT", { root: existingFolder.trim() }),
+        );
+        setData((old) => (old ? { ...old, compiler: comp } : old));
+        window.dispatchEvent(new Event("compiler-configured"));
+        updateStep(
+          "engine",
+          "done",
+          comp.context_command || comp.root || "Configured",
+        );
+      } else {
+        updateStep(
+          "engine",
           "running",
           `Downloading from ${data.install.lmtx_download_url}…`,
         );
@@ -194,18 +284,22 @@ export function InstallerWindow({
         combinedReceipt.installed?.push(comp.root || lmtxTargetDir.trim());
         setData((old) => (old ? { ...old, compiler: comp } : old));
         window.dispatchEvent(new Event("compiler-configured"));
-        updateStep("lmtx", "done", comp.root || "Configured");
+        updateStep("engine", "done", comp.root || "Configured");
       }
 
-      updateStep("verify", "running", "Inspecting environment & Showcase project…");
+      updateStep(
+        "verify",
+        "running",
+        "Inspecting environment & Showcase project…",
+      );
       const finalStatus = await json<StatusPayload>("/api/install/status");
       setData(finalStatus);
       updateStep(
         "verify",
         "done",
         finalStatus.compiler.ready
-          ? "Sandbox & ConTeXt LMTX verified"
-          : "Showcase workspace ready (compiler can be added anytime)",
+          ? "Sandbox & ConTeXt command verified"
+          : "Showcase workspace ready (install missing terminal commands anytime)",
       );
       setInstallReceipt(combinedReceipt);
       setStep(5);
@@ -213,7 +307,9 @@ export function InstallerWindow({
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg);
       setProgressSteps((old) =>
-        old.map((s) => (s.state === "running" ? { ...s, state: "error", detail: msg } : s)),
+        old.map((s) =>
+          s.state === "running" ? { ...s, state: "error", detail: msg } : s,
+        ),
       );
     } finally {
       setBusy(false);
@@ -254,12 +350,13 @@ export function InstallerWindow({
 
   const inst = data?.install;
   const comp = data?.compiler;
+  const terminalCmds = inst?.terminal_commands || comp?.commands || [];
 
   const installStepsMeta: [InstallStep, string][] = [
     [1, "1. Welcome & System Check"],
     [2, "2. Choose Components & Paths"],
     [3, "3. Review Exact Plan"],
-    [4, "4. Installing"],
+    [4, "4. Applying Setup"],
     [5, "5. Complete"],
   ];
 
@@ -281,7 +378,11 @@ export function InstallerWindow({
             </div>
           </div>
 
-          <div className="installer-mode-tabs" role="tablist" aria-label="Installer mode">
+          <div
+            className="installer-mode-tabs"
+            role="tablist"
+            aria-label="Installer mode"
+          >
             <button
               type="button"
               role="tab"
@@ -376,14 +477,15 @@ export function InstallerWindow({
             <>
               {step === 1 && (
                 <div className="installer-stage">
-                  <span className="eyebrow">TRANSPARENT STEP-BY-STEP INSTALLER</span>
+                  <span className="eyebrow">
+                    TRANSPARENT STEP-BY-STEP INSTALLER
+                  </span>
                   <h1>Welcome to ConTeXt Studio</h1>
                   <p className="helper">
-                    No opaque shell scripts, no silent background modifications.
-                    This wizard inspects your system, shows you the exact files
-                    and download URLs up front, installs only what you approve,
-                    and lets you uninstall everything cleanly from this same
-                    window anytime.
+                    Install prerequisites however you prefer — via your OS
+                    package manager, TeX Live, Nix, or standalone LMTX — and
+                    simply verify command availability below. Automatic
+                    downloading is always optional.
                   </p>
 
                   <div className="installer-check-grid">
@@ -407,30 +509,57 @@ export function InstallerWindow({
                       </span>
                       <code>{inst?.desktop_entry_path}</code>
                     </div>
-                    <div className="check-card">
-                      <strong>Linux Sandbox (bwrap &amp; prlimit)</strong>
-                      <span
-                        className={`studio-pill ${inst?.has_bwrap && inst?.has_prlimit ? "ready" : "subtle"}`}
+                  </div>
+
+                  <div
+                    className="terminal-cmd-panel"
+                    aria-label="Terminal command availability"
+                  >
+                    <div className="terminal-cmd-header">
+                      <div>
+                        <strong>Terminal Command Availability (`PATH`)</strong>
+                        <p className="helper">
+                          If you install prerequisites manually, ConTeXt Studio
+                          only checks that these commands are reachable from
+                          your terminal.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="button secondary compact"
+                        onClick={() => void refresh()}
                       >
-                        {inst?.has_bwrap && inst?.has_prlimit
-                          ? "Ready"
-                          : "Missing OS package"}
-                      </span>
-                      <small>
-                        {inst?.has_bwrap && inst?.has_prlimit
-                          ? "Isolated network-free PDF builds are supported."
-                          : "Install bubblewrap + util-linux via apt/dnf (installed automatically by .deb/.rpm)."}
-                      </small>
+                        Re-check commands
+                      </button>
                     </div>
-                    <div className="check-card">
-                      <strong>ConTeXt LMTX Engine</strong>
-                      <span
-                        className={`studio-pill ${comp?.ready ? "ready" : "subtle"}`}
-                      >
-                        {comp?.ready ? "Detected & Ready" : "Not configured yet"}
-                      </span>
-                      <code>{comp?.root || inst?.managed_lmtx_dir}</code>
-                    </div>
+                    <ul className="terminal-cmd-list">
+                      {terminalCmds.map((cmd) => (
+                        <li key={cmd.name} className="terminal-cmd-row">
+                          <div>
+                            <code>{cmd.name}</code>
+                            <small>{cmd.purpose}</small>
+                          </div>
+                          <div className="terminal-cmd-right">
+                            {cmd.found && cmd.path ? (
+                              <code className="terminal-cmd-path">
+                                {cmd.path}
+                              </code>
+                            ) : (
+                              <small>Not found in PATH</small>
+                            )}
+                            <span
+                              className={`studio-pill ${cmd.found ? "ready" : "subtle"}`}
+                            >
+                              {cmd.found
+                                ? "Available"
+                                : cmd.required
+                                  ? "Missing"
+                                  : "Optional"}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
 
                   <div className="installer-actions">
@@ -454,12 +583,15 @@ export function InstallerWindow({
 
               {step === 2 && (
                 <div className="installer-stage">
-                  <span className="eyebrow">STEP 2 OF 5 · COMPONENTS &amp; PATHS</span>
+                  <span className="eyebrow">
+                    STEP 2 OF 5 · COMPONENTS &amp; PATHS
+                  </span>
                   <h1>Choose what to install &amp; where</h1>
                   <p className="helper">
-                    Every file stays strictly inside your user directories (zero
-                    root privileges needed unless using a system `.deb`/`.rpm`
-                    package).
+                    You stay in full control: use any <code>context</code>{" "}
+                    command already in your terminal, point to an existing
+                    folder, or optionally let ConTeXt Studio download standalone
+                    LMTX for you.
                   </p>
 
                   <div className="installer-options">
@@ -487,38 +619,149 @@ export function InstallerWindow({
                       </div>
                     </label>
 
-                    <label className="installer-option-card">
-                      <input
-                        type="checkbox"
-                        checked={optLMTX}
-                        onChange={(e) => setOptLMTX(e.target.checked)}
-                      />
-                      <div>
-                        <strong>
-                          Download &amp; Configure Official ConTeXt LMTX Engine
-                          (External GPLv3 Runtime)
-                        </strong>
-                        <p className="helper">
-                          Downloads the official Pragma ADE bootstrap directly
-                          from <code>{inst?.lmtx_download_url}</code> and builds
-                          formats inside a dedicated folder so PDF compilation
-                          works out of the box.
-                        </p>
-                        {optLMTX && (
-                          <div className="installer-subinput">
-                            <span>Target LMTX directory:</span>
-                            <input
-                              aria-label="Target LMTX directory"
-                              value={lmtxTargetDir}
-                              onChange={(e) => setLmtxTargetDir(e.target.value)}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    </label>
+                    <div
+                      className="installer-engine-group"
+                      role="radiogroup"
+                      aria-label="How to provide the ConTeXt engine"
+                    >
+                      <strong className="engine-group-title">
+                        ConTeXt Engine (<code>context</code> command)
+                      </strong>
+
+                      <label
+                        className={`installer-option-card ${engineChoice === "path" ? "is-selected" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name="engine-choice"
+                          checked={engineChoice === "path"}
+                          onChange={() => setEngineChoice("path")}
+                        />
+                        <div>
+                          <strong>
+                            Use from terminal (<code>PATH</code>) / Install
+                            manually
+                          </strong>
+                          <p className="helper">
+                            {inst?.has_context_on_path
+                              ? `Detected in your terminal at ${inst.context_path}. No extra download needed.`
+                              : "Install ConTeXt yourself using your OS package manager, TeX Live, Nix, or official LMTX, then click Check commands to verify."}
+                          </p>
+                          {engineChoice === "path" && (
+                            <details className="manual-hints">
+                              <summary>
+                                Manual terminal install examples (Fedora,
+                                Ubuntu/Debian, Arch, official LMTX)
+                              </summary>
+                              <ul>
+                                <li>
+                                  <strong>Fedora / RHEL:</strong>{" "}
+                                  <code>
+                                    sudo dnf install bubblewrap util-linux
+                                    texlive-context
+                                  </code>
+                                </li>
+                                <li>
+                                  <strong>Ubuntu / Debian:</strong>{" "}
+                                  <code>
+                                    sudo apt install bubblewrap util-linux
+                                    context
+                                  </code>
+                                </li>
+                                <li>
+                                  <strong>Arch Linux:</strong>{" "}
+                                  <code>
+                                    sudo pacman -S bubblewrap util-linux
+                                    texlive-context
+                                  </code>
+                                </li>
+                                <li>
+                                  <strong>Standalone ConTeXt LMTX:</strong>{" "}
+                                  Install from Pragma ADE and add{" "}
+                                  <code>tex/texmf-linux-64/bin</code> to your{" "}
+                                  <code>PATH</code>.
+                                </li>
+                              </ul>
+                            </details>
+                          )}
+                        </div>
+                      </label>
+
+                      <label
+                        className={`installer-option-card ${engineChoice === "folder" ? "is-selected" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name="engine-choice"
+                          checked={engineChoice === "folder"}
+                          onChange={() => setEngineChoice("folder")}
+                        />
+                        <div>
+                          <strong>
+                            Point to an existing local ConTeXt folder or{" "}
+                            <code>bin</code> directory
+                          </strong>
+                          <p className="helper">
+                            Select any standalone LMTX folder or directory
+                            containing an executable <code>context</code>{" "}
+                            binary without modifying your shell <code>PATH</code>
+                            .
+                          </p>
+                          {engineChoice === "folder" && (
+                            <div className="installer-subinput">
+                              <span>Existing ConTeXt folder or bin path:</span>
+                              <input
+                                aria-label="Existing ConTeXt folder"
+                                value={existingFolder}
+                                placeholder="/home/you/context or /usr/local/texlive/2025/bin/x86_64-linux"
+                                onChange={(e) =>
+                                  setExistingFolder(e.target.value)
+                                }
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </label>
+
+                      <label
+                        className={`installer-option-card ${engineChoice === "download" ? "is-selected" : ""}`}
+                      >
+                        <input
+                          type="radio"
+                          name="engine-choice"
+                          checked={engineChoice === "download"}
+                          onChange={() => setEngineChoice("download")}
+                        />
+                        <div>
+                          <strong>
+                            Download &amp; set up official standalone ConTeXt
+                            LMTX automatically (optional)
+                          </strong>
+                          <p className="helper">
+                            Downloads the official Pragma ADE bootstrap from{" "}
+                            <code>{inst?.lmtx_download_url}</code> (GPLv3
+                            external runtime) into a dedicated user folder.
+                          </p>
+                          {engineChoice === "download" && (
+                            <div className="installer-subinput">
+                              <span>Target LMTX directory:</span>
+                              <input
+                                aria-label="Target LMTX directory"
+                                value={lmtxTargetDir}
+                                onChange={(e) =>
+                                  setLmtxTargetDir(e.target.value)
+                                }
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </label>
+                    </div>
 
                     <div className="installer-info-card">
-                      <strong>Projects &amp; Default Showcase Workspace</strong>
+                      <strong>
+                        Projects &amp; Default Showcase Workspace
+                      </strong>
                       <p className="helper">
                         Your independent projects and the pre-compiled{" "}
                         <strong>Editorial Field Guide</strong> showcase live at:{" "}
@@ -538,6 +781,9 @@ export function InstallerWindow({
                     <button
                       type="button"
                       className="button primary"
+                      disabled={
+                        engineChoice === "folder" && !existingFolder.trim()
+                      }
                       onClick={() => setStep(3)}
                     >
                       Continue: Review Exact Plan →
@@ -548,11 +794,13 @@ export function InstallerWindow({
 
               {step === 3 && (
                 <div className="installer-stage">
-                  <span className="eyebrow">STEP 3 OF 5 · FULL TRANSPARENCY REVIEW</span>
+                  <span className="eyebrow">
+                    STEP 3 OF 5 · FULL TRANSPARENCY REVIEW
+                  </span>
                   <h1>Review exact files &amp; downloads</h1>
                   <p className="helper">
                     Nothing has been written yet. Review the exact actions that
-                    will execute when you click <strong>Install Now</strong>:
+                    will execute when you click <strong>Apply Setup</strong>:
                   </p>
 
                   <div className="installer-manifest">
@@ -572,31 +820,57 @@ export function InstallerWindow({
                       </div>
                     )}
 
-                    {optLMTX && (
+                    {engineChoice === "path" && (
                       <div className="manifest-block">
                         <strong>
-                          2. External Compiler Download (ConTeXt LMTX · GPLv3,
-                          Pragma ADE)
+                          ConTeXt Engine: Terminal PATH discovery (zero
+                          downloads)
                         </strong>
                         <ul>
                           <li>
-                            Source URL:{" "}
-                            <code>{inst?.lmtx_download_url}</code>
+                            Mode: <code>path</code> (uses whatever{" "}
+                            <code>context</code> command is available in your
+                            terminal)
                           </li>
                           <li>
-                            Install folder: <code>{lmtxTargetDir}</code>
+                            Current status:{" "}
+                            <code>
+                              {inst?.has_context_on_path
+                                ? inst.context_path
+                                : "Not on PATH yet — install manually anytime"}
+                            </code>
                           </li>
                         </ul>
                       </div>
                     )}
 
-                    {!optDesktop && !optLMTX && (
+                    {engineChoice === "folder" && (
                       <div className="manifest-block">
-                        <strong>No new files selected</strong>
-                        <p className="helper">
-                          Existing installation will only be verified and
-                          launched.
-                        </p>
+                        <strong>
+                          ConTeXt Engine: Existing local folder (zero downloads)
+                        </strong>
+                        <ul>
+                          <li>
+                            Folder: <code>{existingFolder}</code>
+                          </li>
+                        </ul>
+                      </div>
+                    )}
+
+                    {engineChoice === "download" && (
+                      <div className="manifest-block">
+                        <strong>
+                          External Compiler Download (ConTeXt LMTX · GPLv3,
+                          Pragma ADE)
+                        </strong>
+                        <ul>
+                          <li>
+                            Source URL: <code>{inst?.lmtx_download_url}</code>
+                          </li>
+                          <li>
+                            Install folder: <code>{lmtxTargetDir}</code>
+                          </li>
+                        </ul>
                       </div>
                     )}
                   </div>
@@ -614,7 +888,7 @@ export function InstallerWindow({
                       className="button primary"
                       onClick={() => void runInstallation()}
                     >
-                      Install Now →
+                      Apply Setup →
                     </button>
                   </div>
                 </div>
@@ -622,7 +896,7 @@ export function InstallerWindow({
 
               {step === 4 && (
                 <div className="installer-stage">
-                  <span className="eyebrow">STEP 4 OF 5 · INSTALLING</span>
+                  <span className="eyebrow">STEP 4 OF 5 · APPLYING SETUP</span>
                   <h1>Setting up ConTeXt Studio…</h1>
                   <ul className="installer-progress-list">
                     {progressSteps.map((s) => (
@@ -680,8 +954,8 @@ export function InstallerWindow({
                   <p className="helper">
                     Everything is verified. Launch the Studio to open the
                     pre-compiled <strong>Editorial Field Guide</strong> showcase
-                    immediately. You can return to this installer or uninstall
-                    completely anytime.
+                    immediately. You can return to this window anytime to
+                    re-check terminal commands or uninstall cleanly.
                   </p>
 
                   {!!installReceipt?.installed?.length && (
@@ -722,8 +996,8 @@ export function InstallerWindow({
                   <p className="helper">
                     Choose exactly which components to remove from your
                     computer. Your writing projects are{" "}
-                    <strong>kept safe by default</strong> unless you explicitly
-                    check them below.
+                    <strong>kept safe by default</strong> unless you
+                    explicitly check them below.
                   </p>
 
                   <div className="installer-options">
@@ -753,7 +1027,9 @@ export function InstallerWindow({
                         onChange={(e) => setRmDesktop(e.target.checked)}
                       />
                       <div>
-                        <strong>Remove Applications menu entry &amp; all icons</strong>
+                        <strong>
+                          Remove Applications menu entry &amp; all icons
+                        </strong>
                         <p className="helper">
                           Removes <code>context-studio.desktop</code> and all
                           hicolor PNG/SVG icons from{" "}
@@ -778,8 +1054,8 @@ export function InstallerWindow({
                         </strong>
                         <p className="helper">
                           Only removes <code>{inst?.managed_lmtx_dir}</code>.
-                          Any separate TeX/LMTX installation you manage yourself
-                          is never touched.
+                          Any separate TeX/ConTeXt installation you manage
+                          yourself is never touched.
                         </p>
                       </div>
                     </label>
@@ -816,7 +1092,9 @@ export function InstallerWindow({
                     <button
                       type="button"
                       className="button primary"
-                      disabled={!rmBinary && !rmDesktop && !rmLMTX && !rmProjects}
+                      disabled={
+                        !rmBinary && !rmDesktop && !rmLMTX && !rmProjects
+                      }
                       onClick={() => setUninstallStep(2)}
                     >
                       Review Paths to Remove →
@@ -865,8 +1143,8 @@ export function InstallerWindow({
                         checked={confirmProjects}
                         onChange={(e) => setConfirmProjects(e.target.checked)}
                       />
-                      I understand that deleting <code>{inst?.projects_dir}</code>{" "}
-                      cannot be undone.
+                      I understand that deleting{" "}
+                      <code>{inst?.projects_dir}</code> cannot be undone.
                     </label>
                   )}
 

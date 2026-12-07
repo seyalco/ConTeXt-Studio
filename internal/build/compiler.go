@@ -29,6 +29,7 @@ type Compiler struct {
 	mu        sync.RWMutex
 	gate      chan struct{}
 	configDir string
+	mode      string // "", "path", "folder"
 	root      string
 	image     string
 	configErr error
@@ -54,12 +55,17 @@ func NewCompiler(configDir, image string) *Compiler {
 	}
 	if err == nil {
 		var v struct {
+			Mode string `json:"mode"`
 			Root string `json:"root"`
 		}
 		if err = json.Unmarshal(data, &v); err != nil {
-			c.configErr = errors.New("compiler configuration is unreadable; save the LMTX folder again")
-		} else {
-			c.root = v.Root
+			c.configErr = errors.New("compiler configuration is unreadable; save the compiler setting again")
+		} else if strings.EqualFold(strings.TrimSpace(v.Mode), "path") {
+			c.mode = "path"
+			c.root = ""
+		} else if strings.TrimSpace(v.Root) != "" {
+			c.mode = "folder"
+			c.root = strings.TrimSpace(v.Root)
 		}
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) && c.configErr == nil {
@@ -68,56 +74,73 @@ func NewCompiler(configDir, image string) *Compiler {
 	return c
 }
 
-func (c *Compiler) chosenRoot() string {
+func (c *Compiler) resolveTarget() (usePath bool, root string) {
 	c.mu.RLock()
-	root := c.root
+	mode := c.mode
+	savedRoot := c.root
 	c.mu.RUnlock()
-	if root != "" {
-		return root
+
+	if mode == "path" {
+		return true, ""
 	}
+	if savedRoot != "" {
+		return false, savedRoot
+	}
+	// Explicit environment override stays hermetic (never silently falls back to PATH).
 	for _, key := range []string{"CONTEXT_STUDIO_CONTEXT_ROOT", "CONTEXT_LAB_CONTEXT_ROOT", "CONTEXT_ROOT"} {
-		if v := os.Getenv(key); v != "" {
-			return v
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return false, v
 		}
 	}
-	if path, err := exec.LookPath("context"); err == nil {
-		if path, err = filepath.Abs(path); err == nil {
-			candidate := filepath.Clean(filepath.Join(filepath.Dir(path), "../../.."))
-			if _, _, err = contextBinary(candidate); err == nil {
-				return candidate
-			}
-		}
+	// Auto-detection: prefer whatever `context` command is already available in the terminal PATH.
+	if _, err := exec.LookPath("context"); err == nil {
+		return true, ""
 	}
+	// Otherwise check standard managed/user ConTeXt LMTX folders.
 	if managed := DefaultLMTXDir(); managed != "" {
-		if _, _, err := contextBinary(managed); err == nil {
-			return managed
+		if _, err := resolveEngineFromRoot(managed); err == nil {
+			return false, managed
 		}
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		legacyHome := filepath.Join(home, "context")
-		if _, _, err := contextBinary(legacyHome); err == nil {
-			return legacyHome
+		if _, err := resolveEngineFromRoot(legacyHome); err == nil {
+			return false, legacyHome
 		}
-		if managed := DefaultLMTXDir(); managed != "" {
-			return managed
-		}
-		return legacyHome
+	}
+	// Default to terminal PATH mode so users can install ConTeXt manually by any method they choose.
+	return true, ""
+}
+
+func (c *Compiler) chosenRoot() string {
+	usePath, root := c.resolveTarget()
+	if !usePath {
+		return root
+	}
+	if eng, err := resolveEngineFromPath(); err == nil && eng.Root != "" {
+		return eng.Root
 	}
 	return ""
 }
 
+// Configure pins a specific local ConTeXt folder, bin directory, or `context` binary.
 func (c *Compiler) Configure(root string) error {
 	root = strings.TrimSpace(root)
-	real, _, err := contextBinary(root)
+	eng, err := resolveEngineFromRoot(root)
 	if err != nil {
 		return err
 	}
 	if c.image != "" {
-		return errors.New("container image mode is active; unset CONTEXT_STUDIO_IMAGE / CONTEXT_LAB_IMAGE and restart to use local LMTX")
+		return errors.New("container image mode is active; unset CONTEXT_STUDIO_IMAGE / CONTEXT_LAB_IMAGE and restart to use a local ConTeXt installation")
+	}
+	saved := eng.Root
+	if saved == "" {
+		saved = root
 	}
 	data, err := json.Marshal(struct {
+		Mode string `json:"mode"`
 		Root string `json:"root"`
-	}{real})
+	}{Mode: "folder", Root: saved})
 	if err != nil {
 		return err
 	}
@@ -129,7 +152,34 @@ func (c *Compiler) Configure(root string) error {
 	if err = workspace.AtomicWrite(c.configDir, compilerConfigFile, data); err != nil {
 		return err
 	}
-	c.root = real
+	c.mode = "folder"
+	c.root = saved
+	c.configErr = nil
+	return nil
+}
+
+// ConfigurePath switches compiler discovery to use whatever `context` command is
+// available on the user's terminal PATH without forcing any specific installation method.
+func (c *Compiler) ConfigurePath() error {
+	if c.image != "" {
+		return errors.New("container image mode is active; unset CONTEXT_STUDIO_IMAGE / CONTEXT_LAB_IMAGE and restart to use a terminal command")
+	}
+	data, err := json.Marshal(struct {
+		Mode string `json:"mode"`
+	}{Mode: "path"})
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err = os.MkdirAll(c.configDir, 0700); err != nil {
+		return err
+	}
+	if err = workspace.AtomicWrite(c.configDir, compilerConfigFile, data); err != nil {
+		return err
+	}
+	c.mode = "path"
+	c.root = ""
 	c.configErr = nil
 	return nil
 }
@@ -161,12 +211,13 @@ func (c *Compiler) Check(ctx context.Context) Readiness {
 		if c.useDirectMode() {
 			backend = "direct-lmtx"
 		}
-		return Readiness{Backend: backend, Configurable: true, Message: err.Error()}
+		return Readiness{Backend: backend, Configurable: true, Commands: InspectTerminalCommands(), Message: err.Error()}
 	}
+	usePath, root := c.resolveTarget()
 	if c.useDirectMode() {
-		return (Direct{Root: c.chosenRoot()}).Check(ctx)
+		return (Direct{Root: root, UsePath: usePath}).Check(ctx)
 	}
-	return (Bubblewrap{Root: c.chosenRoot()}).Check(ctx)
+	return (Bubblewrap{Root: root, UsePath: usePath}).Check(ctx)
 }
 
 func (c *Compiler) beginLive(parent context.Context, kind string) (context.Context, func()) {
@@ -260,10 +311,11 @@ func (c *Compiler) Build(parent context.Context, input Input) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	usePath, root := c.resolveTarget()
 	if c.useDirectMode() {
-		return (Direct{Root: c.chosenRoot()}).Build(ctx, input)
+		return (Direct{Root: root, UsePath: usePath}).Build(ctx, input)
 	}
-	return (Bubblewrap{Root: c.chosenRoot()}).Build(ctx, input)
+	return (Bubblewrap{Root: root, UsePath: usePath}).Build(ctx, input)
 }
 
 // Install downloads and configures standalone ConTeXt LMTX into targetDir.

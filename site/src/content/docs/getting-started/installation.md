@@ -44,9 +44,16 @@ This opens a dedicated, transparent **Step-by-Step Setup & Maintenance Window** 
 4. **Live Step-by-Step Progress:** Streams live installation output with a Cancel button.
 5. **Complete & Launch:** Displays an itemized receipt of every installed path and opens ConTeXt Studio directly into the Showcase.
 
-### Adding Prerequisites Later from Inside the App
+### Providing Prerequisites Manually (Any Method You Trust)
 
-You can also launch `./context-studio --open` immediately without running the installer first. Whenever you are ready to install ConTeXt LMTX or register the desktop launcher, click **Setup & Uninstall** in the bottom-left sidebar of the Studio.
+ConTeXt Studio **never forces** you to use its built-in downloader or a specific folder layout. If you prefer to install prerequisites manually in your terminal — via your Linux distribution packages (`sudo dnf install bubblewrap util-linux texlive-context` / `sudo apt install bubblewrap util-linux context`), TeX Live, Nix, or official standalone ConTeXt LMTX — ConTeXt Studio simply checks whether `context`, `bwrap`, and `prlimit` are reachable in your terminal `PATH` and runs them cleanly inside the isolated Bubblewrap sandbox.
+
+Verify your terminal commands anytime from:
+- **Setup & Uninstall → Welcome & System Check** (shows live resolved paths for `context`, `mtxrun`, `bwrap`, and `prlimit` with a **Re-check commands** button),
+- **Build → Use from terminal (PATH)** / **Check again**, or
+- `context-studio doctor` in your terminal.
+
+You can also launch `./context-studio --open` immediately without running the installer first. Whenever you are ready to register the desktop launcher, point to a custom folder, or optionally download standalone ConTeXt LMTX, open **Setup & Uninstall** in the bottom-left sidebar of the Studio.
 
 ### Complete Graphical Uninstaller
 

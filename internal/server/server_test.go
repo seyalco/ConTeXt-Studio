@@ -191,6 +191,10 @@ func (f *configurableFixture) Configure(root string) error {
 	f.root = root
 	return nil
 }
+func (f *configurableFixture) ConfigurePath() error {
+	f.root = "PATH"
+	return nil
+}
 func (f *configurableFixture) Check(context.Context) build.Readiness {
 	return build.Readiness{Ready: f.root != "", Root: f.root, Configurable: true}
 }
@@ -209,6 +213,9 @@ func TestCompilerSetupAndSmokeCheck(t *testing.T) {
 		t.Fatal("accepted empty folder")
 	}
 	if got := call(h, "PUT", "/api/compiler", []byte(`{"root":"/tmp/context"}`)); got.Code != 200 || runner.root != "/tmp/context" {
+		t.Fatal(got.Body.String())
+	}
+	if got := call(h, "PUT", "/api/compiler", []byte(`{"mode":"path"}`)); got.Code != 200 || runner.root != "PATH" {
 		t.Fatal(got.Body.String())
 	}
 	if got := call(h, "POST", "/api/compiler/test", nil); got.Code != 200 || !strings.Contains(got.Body.String(), `"success":true`) {

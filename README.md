@@ -24,7 +24,7 @@
 
 ## Quick Start (Zero-Script, Transparent Install)
 
-> No opaque `curl | bash` scripts. Install ConTeXt Studio just like a native `.deb` / `.rpm` app (or verified standalone binary), open it immediately to explore the pre-compiled Showcase, and add ConTeXt LMTX step-by-step right inside the app whenever you are ready.
+> No opaque `curl | bash` scripts and no forced downloader. Install ConTeXt Studio just like a native `.deb` / `.rpm` app (or portable binary), open it immediately to explore the pre-compiled Showcase, and provide `context` however you trust — via your OS package manager, TeX Live, Nix, standalone LMTX on `PATH`, a custom folder, or the optional built-in downloader inside **Setup & Uninstall**.
 
 ### Option 1: Native Linux Packages (Recommended — `.deb` / `.rpm`)
 

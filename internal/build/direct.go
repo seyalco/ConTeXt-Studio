@@ -14,11 +14,12 @@ import (
 	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
-// Direct executes standalone ConTeXt LMTX directly inside an already-isolated
-// container environment (docs/foundation/003-compilation-and-sandbox.md:
-// direct-lmtx). It is never used as a host fallback when Bubblewrap is missing.
+// Direct executes ConTeXt directly inside an already-isolated container
+// environment (docs/foundation/003-compilation-and-sandbox.md: direct-lmtx).
+// It is never used as a host fallback when Bubblewrap is missing.
 type Direct struct {
 	Root    string
+	UsePath bool
 	TempDir string
 	Timeout time.Duration
 }
@@ -39,22 +40,45 @@ func isContainerRuntime() bool {
 	return false
 }
 
-func (d Direct) Check(_ context.Context) Readiness {
-	status := Readiness{Backend: "direct-lmtx", Root: d.Root, Configurable: true}
-	root, _, err := contextBinary(d.Root)
-	if err != nil {
-		status.Message = err.Error()
-		return status
+func (d Direct) resolveEngine() (resolvedEngine, error) {
+	if d.UsePath {
+		return resolveEngineFromPath()
 	}
-	status.Root = root
-	status.Ready = true
-	status.Message = "Container-isolated ConTeXt LMTX engine is ready."
+	return resolveEngineFromRoot(d.Root)
+}
+
+func (d Direct) Check(_ context.Context) Readiness {
+	mode := "folder"
+	if d.UsePath {
+		mode = "path"
+	}
+	status := Readiness{Backend: "direct-lmtx", Mode: mode, Root: d.Root, Configurable: true}
+	eng, err := d.resolveEngine()
+	ctxCheck := CommandCheck{Name: "context", Required: true, Source: "missing", Purpose: "ConTeXt typesetting engine"}
+	mtxCheck := CommandCheck{Name: "mtxrun", Required: false, Source: "missing", Purpose: "ConTeXt format & filename database helper"}
+	if err == nil {
+		ctxCheck.Found = true
+		ctxCheck.Path = eng.ContextPath
+		ctxCheck.Source = mode
+		if eng.MtxrunPath != "" {
+			mtxCheck.Found = true
+			mtxCheck.Path = eng.MtxrunPath
+			mtxCheck.Source = mode
+		}
+		status.Root = eng.Root
+		status.ContextCommand = eng.ContextPath
+		status.Ready = true
+		status.Message = "Container-isolated ConTeXt engine is ready."
+	} else {
+		status.Message = err.Error()
+	}
+	status.Commands = []CommandCheck{ctxCheck, mtxCheck}
 	return status
 }
 
 const directWorker = `set -eu
 mkdir -p "$TEXMFCACHE"
-if [ ! -d "$TEXMFCACHE/luametatex-cache" ]; then
+if command -v mtxrun >/dev/null 2>&1 && [ ! -d "$TEXMFCACHE/luametatex-cache" ]; then
   printf '\n=== Preparing filename database ===\n'
   mtxrun --generate
   printf '\n=== Preparing ConTeXt formats ===\n'
@@ -69,7 +93,7 @@ fi
 `
 
 func (d Direct) Build(parent context.Context, input Input) (Result, error) {
-	root, binary, err := contextBinary(d.Root)
+	eng, err := d.resolveEngine()
 	if err != nil {
 		return Result{}, err
 	}
@@ -121,7 +145,6 @@ func (d Direct) Build(parent context.Context, input Input) (Result, error) {
 	defer cancel()
 
 	cacheDir := filepath.Join(os.TempDir(), "context-studio-texmf-cache")
-	binDir := filepath.Join(root, filepath.Dir(filepath.FromSlash(binary)))
 	cmd := exec.CommandContext(ctx, "/bin/sh", worker)
 	cmd.Dir = work
 	cmd.WaitDelay = 3 * time.Second
@@ -131,7 +154,7 @@ func (d Direct) Build(parent context.Context, input Input) (Result, error) {
 		"TEXMFCACHE=" + cacheDir,
 		"OSFONTDIR=/usr/share/fonts",
 		"LANG=C.UTF-8",
-		"PATH=" + binDir + ":/usr/bin:/bin",
+		"PATH=" + buildSandboxPath(eng.HostBinDir),
 	}
 	log := &tailWriter{onWrite: input.OnLog}
 	cmd.Stdout = log

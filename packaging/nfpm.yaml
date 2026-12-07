@@ -1,0 +1,69 @@
+name: "context-studio"
+arch: "${NFPM_ARCH}"
+platform: "linux"
+version: "${NFPM_VERSION}"
+section: "editors"
+priority: "optional"
+maintainer: "ConTeXt Studio Contributors <https://github.com/seyalco/ConTeXt-Studio>"
+description: |
+  Turnkey ConTeXt LMTX publishing studio, template designer, CLI, and MCP server.
+  Write structured books, design reusable templates and conditional tag setups,
+  publish multilingual LTR and Persian RTL editions, and compile PDFs in an
+  isolated sandbox.
+vendor: "seyalco"
+homepage: "https://seyalco.github.io/ConTeXt-Studio/"
+license: "Apache-2.0"
+
+depends:
+  - bubblewrap
+  - util-linux
+
+contents:
+  - src: "${NFPM_BINARY}"
+    dst: "/usr/bin/context-studio"
+    file_info:
+      mode: 0755
+  - src: "packaging/context-studio.desktop"
+    dst: "/usr/share/applications/context-studio.desktop"
+    file_info:
+      mode: 0644
+  - src: "packaging/icons/context-studio.svg"
+    dst: "/usr/share/icons/hicolor/scalable/apps/context-studio.svg"
+    file_info:
+      mode: 0644
+  - src: "packaging/icons/context-studio-16.png"
+    dst: "/usr/share/icons/hicolor/16x16/apps/context-studio.png"
+    file_info:
+      mode: 0644
+  - src: "packaging/icons/context-studio-32.png"
+    dst: "/usr/share/icons/hicolor/32x32/apps/context-studio.png"
+    file_info:
+      mode: 0644
+  - src: "packaging/icons/context-studio-48.png"
+    dst: "/usr/share/icons/hicolor/48x48/apps/context-studio.png"
+    file_info:
+      mode: 0644
+  - src: "packaging/icons/context-studio-64.png"
+    dst: "/usr/share/icons/hicolor/64x64/apps/context-studio.png"
+    file_info:
+      mode: 0644
+  - src: "packaging/icons/context-studio-128.png"
+    dst: "/usr/share/icons/hicolor/128x128/apps/context-studio.png"
+    file_info:
+      mode: 0644
+  - src: "packaging/icons/context-studio-256.png"
+    dst: "/usr/share/icons/hicolor/256x256/apps/context-studio.png"
+    file_info:
+      mode: 0644
+  - src: "LICENSE"
+    dst: "/usr/share/doc/context-studio/LICENSE"
+    file_info:
+      mode: 0644
+  - src: "THIRD_PARTY_NOTICES.md"
+    dst: "/usr/share/doc/context-studio/THIRD_PARTY_NOTICES.md"
+    file_info:
+      mode: 0644
+  - src: "README.md"
+    dst: "/usr/share/doc/context-studio/README.md"
+    file_info:
+      mode: 0644

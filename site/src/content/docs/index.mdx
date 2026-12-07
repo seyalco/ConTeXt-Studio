@@ -24,11 +24,17 @@ import { Card, CardGrid } from "@astrojs/starlight/components";
 
 ## Ready the Moment You Open It
 
-Install **ConTeXt Studio** in one command and land directly inside a rich, pre-loaded **Editorial Field Guide** showcase — complete with live chapters, nested sections, callout cards, mathematical formulas, generative MetaPost vector diagrams, organized figures, footnote citations, and an **instant pre-compiled PDF preview** right beside the editor.
+No untrusted `curl | bash` scripts. Install **ConTeXt Studio** like a standard `.deb` or `.rpm` app (or run the verified standalone binary), launch straight into the pre-loaded **Editorial Field Guide** showcase with an **instant pre-compiled PDF preview**, and add ConTeXt LMTX or uninstall cleanly step-by-step right from the built-in **Setup & Uninstall** wizard.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/seyalco/ConTeXt-Studio/main/scripts/install.sh | bash
-~/.local/bin/context-studio --open
+# Ubuntu / Debian / Mint — double-click the .deb from GitHub Releases or:
+sudo apt install ./context-studio_*_linux_amd64.deb
+
+# Fedora / RHEL / openSUSE — double-click the .rpm from GitHub Releases or:
+sudo dnf install ./context-studio-*.x86_64.rpm
+
+# Portable binary — launch the transparent step-by-step Graphical Installer & Uninstaller:
+./context-studio installer
 ```
 
 <CardGrid stagger>

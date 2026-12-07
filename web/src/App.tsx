@@ -45,6 +45,7 @@ import { StudioSidebar, type StudioMode } from "./features/StudioSidebar";
 import { PreviewPane } from "./features/PreviewPane";
 import { ConflictModal } from "./features/ConflictModal";
 import { TeamDrawer } from "./features/TeamDrawer";
+import { InstallerWindow } from "./features/InstallerWindow";
 import {
   TemplateGallery,
   buildPresetTemplateAndBook,
@@ -129,6 +130,14 @@ export function App() {
   const [session, setSession] = useState<SessionStatus>();
   const [showTeam, setShowTeam] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
+  const [installerView, setInstallerView] = useState<
+    null | "install" | "uninstall"
+  >(() => {
+    const view = new URLSearchParams(window.location.search).get("view");
+    if (view === "installer") return "install";
+    if (view === "uninstall") return "uninstall";
+    return null;
+  });
   const [focusMode, setFocusMode] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -934,6 +943,22 @@ export function App() {
   const readingMinutes = Math.max(1, Math.ceil(wordCount / 200));
   const sectionFilePath = entry && section ? `section/${entry.language_id}/${section.id}.tex` : "";
 
+  if (installerView) {
+    return (
+      <InstallerWindow
+        initialMode={installerView}
+        onOpenStudio={() => {
+          setInstallerView(null);
+          const url = new URL(window.location.href);
+          if (url.searchParams.has("view")) {
+            url.searchParams.delete("view");
+            window.history.replaceState({}, "", url.pathname + url.search);
+          }
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <StudioTopbar
@@ -1007,6 +1032,7 @@ export function App() {
           onMovePage={movePage}
           onAddPage={() => addPage()}
           onAddEntry={addEntry}
+          onOpenInstaller={() => setInstallerView("install")}
         />
 
         <main className="main">

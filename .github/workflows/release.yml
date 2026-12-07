@@ -111,23 +111,37 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "$last -> $version (bump: $bump)"
 
-      - name: Build the release archives
+      - name: Install nFPM for native .deb and .rpm packages
+        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.41.3
+
+      - name: Build native packages (.deb, .rpm) and release archives
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p dist-release
+          PLAIN_VER="${VERSION#v}"
+          NFPM_BIN="$(go env GOPATH)/bin/nfpm"
           for arch in amd64 arm64; do
             name="context-studio-${VERSION}-linux-${arch}"
             mkdir -p "dist-release/${name}"
             CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
               go build -trimpath -ldflags="-s -w" \
               -o "dist-release/${name}/context-studio" ./cmd/context-studio
+            # Native .deb (Ubuntu / Debian / Mint) and .rpm (Fedora / RHEL / openSUSE)
+            NFPM_ARCH="$arch" NFPM_VERSION="$PLAIN_VER" NFPM_BINARY="dist-release/${name}/context-studio" \
+              "$NFPM_BIN" package --config packaging/nfpm.yaml --packager deb \
+              --target "dist-release/context-studio_${PLAIN_VER}_linux_${arch}.deb"
+            rpm_arch="x86_64"
+            if [ "$arch" = "arm64" ]; then rpm_arch="aarch64"; fi
+            NFPM_ARCH="$arch" NFPM_VERSION="$PLAIN_VER" NFPM_BINARY="dist-release/${name}/context-studio" \
+              "$NFPM_BIN" package --config packaging/nfpm.yaml --packager rpm \
+              --target "dist-release/context-studio-${PLAIN_VER}-1.${rpm_arch}.rpm"
             cp README.md LICENSE THIRD_PARTY_NOTICES.md compose.yaml "dist-release/${name}/"
             tar -C dist-release -czf "dist-release/${name}.tar.gz" "$name"
             rm -rf "dist-release/${name}"
           done
-          (cd dist-release && sha256sum ./*.tar.gz > checksums.txt)
+          (cd dist-release && sha256sum ./*.deb ./*.rpm ./*.tar.gz > checksums.txt)
           ls -la dist-release
 
       - name: Publish the GitHub release
@@ -140,7 +154,7 @@ jobs:
             echo "Release $VERSION already exists; nothing to publish."
             exit 0
           fi
-          gh release create "$VERSION" dist-release/*.tar.gz dist-release/checksums.txt \
+          gh release create "$VERSION" dist-release/*.deb dist-release/*.rpm dist-release/*.tar.gz dist-release/checksums.txt \
             --target "$GITHUB_SHA" \
             --title "ConTeXt Studio $VERSION" \
             --generate-notes

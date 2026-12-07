@@ -18,6 +18,7 @@ import (
 
 	"github.com/seyalco/ConTeXt-Studio/internal/app"
 	"github.com/seyalco/ConTeXt-Studio/internal/build"
+	"github.com/seyalco/ConTeXt-Studio/internal/install"
 	"github.com/seyalco/ConTeXt-Studio/internal/mcp"
 	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
@@ -77,7 +78,7 @@ func DefaultProjectsRoot() (string, string, error) {
 // IsSubcommand reports whether args[0] selects a CLI command rather than serve flags.
 func IsSubcommand(arg string) bool {
 	switch arg {
-	case "setup", "doctor", "projects", "pages", "template", "tags", "build", "export", "mcp", "version", "help":
+	case "setup", "uninstall", "doctor", "projects", "pages", "template", "tags", "build", "export", "mcp", "version", "help":
 		return true
 	}
 	return false
@@ -133,6 +134,8 @@ func Run(ctx context.Context, cfg Config, args []string) int {
 		return runDoctor(ctx, cfg, rest)
 	case "setup":
 		return runSetup(ctx, cfg, rest)
+	case "uninstall":
+		return runUninstall(cfg, rest)
 	case "projects":
 		return runProjects(cfg, rest)
 	case "pages":
@@ -159,7 +162,9 @@ func printUsage(out io.Writer) {
 
 Usage:
   context-studio [serve] [--open] [--projects-dir DIR]
+  context-studio installer [--uninstall] [--projects-dir DIR]
   context-studio setup [--projects-dir DIR] [--install-lmtx] [--lmtx-dir DIR] [--yes] [--json]
+  context-studio uninstall [--projects-dir DIR] [--with-lmtx] [--with-projects] [--yes] [--json]
   context-studio doctor [--projects-dir DIR] [--json]
   context-studio projects <list|create> [--name NAME] [--json]
   context-studio pages <list|get|edit> [--project ID] [--book ID] [--page ID] [--title T] [--text S | --stdin] [--apply] [--json]
@@ -239,6 +244,46 @@ func runDoctor(ctx context.Context, cfg Config, args []string) int {
 	if !status.Ready {
 		return ExitPrerequisite
 	}
+	return ExitOK
+}
+
+func runUninstall(cfg Config, args []string) int {
+	fs := flag.NewFlagSet("uninstall", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dir := fs.String("projects-dir", cfg.ProjectsDir, "Projects root folder")
+	withLMTX := fs.Bool("with-lmtx", false, "Also remove the managed ConTeXt LMTX folder")
+	withProjects := fs.Bool("with-projects", false, "Also delete all user projects and PDFs")
+	yes := fs.Bool("yes", false, "Confirm removal without interactive prompt")
+	asJSON := fs.Bool("json", false, "Emit JSON receipt")
+	if err := fs.Parse(args); err != nil {
+		return writeError(cfg.Err, cfg.Out, *asJSON, ExitUserError, err)
+	}
+	opts := install.UninstallOptions{
+		RemoveBinary:      true,
+		RemoveDesktop:     true,
+		RemoveManagedLMTX: *withLMTX,
+		RemoveProjects:    *withProjects,
+	}
+	if !*yes {
+		if !cfg.IsTTY || *asJSON {
+			return writeError(cfg.Err, cfg.Out, *asJSON, ExitUserError, errors.New("pass --yes to confirm non-interactive uninstall (or run 'context-studio installer --uninstall' for the graphical uninstaller)"))
+		}
+		fmt.Fprintf(cfg.Out, "Remove ConTeXt Studio binary and desktop launcher? (y/N): ")
+		line, _ := bufio.NewReader(cfg.In).ReadString('\n')
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y") {
+			fmt.Fprintln(cfg.Out, "Cancelled.")
+			return ExitOK
+		}
+	}
+	receipt, err := install.Uninstall(*dir, opts)
+	if err != nil {
+		return writeError(cfg.Err, cfg.Out, *asJSON, ExitUserError, err)
+	}
+	summary := fmt.Sprintf("Uninstalled %d item(s).", len(receipt.Removed))
+	for _, note := range receipt.Notes {
+		summary += "\nNote: " + note
+	}
+	writeOutput(cfg.Out, *asJSON, receipt, summary)
 	return ExitOK
 }
 

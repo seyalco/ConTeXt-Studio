@@ -15,16 +15,29 @@ import (
 	"strings"
 
 	"github.com/seyalco/ConTeXt-Studio/internal/app"
+	"github.com/seyalco/ConTeXt-Studio/internal/install"
 	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
 )
 
 type Server struct {
-	service   *app.Service
-	assets    fs.FS
-	authority string
-	devOrigin string
-	auth      *Auth
-	hostGate  *hostGate
+	service      *app.Service
+	assets       fs.FS
+	authority    string
+	devOrigin    string
+	auth         *Auth
+	hostGate     *hostGate
+	projectsRoot string
+	shutdownFn   func()
+}
+
+// WithProjectsRoot informs installer/uninstaller routes of the projects root path.
+func WithProjectsRoot(root string) Option {
+	return func(s *Server) { s.projectsRoot = root }
+}
+
+// WithShutdown allows the standalone graphical installer window to close cleanly.
+func WithShutdown(fn func()) Option {
+	return func(s *Server) { s.shutdownFn = fn }
 }
 
 // New serves one local workspace. Authentication is opt-in through WithAuth;
@@ -47,6 +60,10 @@ func New(service *app.Service, assets fs.FS, authority, devOrigin string, opts .
 	mux.HandleFunc("PUT /api/compiler", s.configureCompiler)
 	mux.HandleFunc("POST /api/compiler/install", s.installCompiler)
 	mux.HandleFunc("POST /api/compiler/test", s.testCompiler)
+	mux.HandleFunc("GET /api/install/status", s.installStatus)
+	mux.HandleFunc("POST /api/install/desktop", s.installDesktop)
+	mux.HandleFunc("POST /api/install/uninstall", s.installUninstall)
+	mux.HandleFunc("POST /api/install/quit", s.installQuit)
 	mux.HandleFunc("GET /api/source/{id}", s.source)
 	mux.HandleFunc("GET /api/pdf/{id}", s.pdf)
 	mux.HandleFunc("GET /api/assets", s.listAssets)
@@ -410,4 +427,61 @@ func (s *Server) testCompiler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, result)
+}
+
+func (s *Server) installStatus(w http.ResponseWriter, r *http.Request) {
+	if s.auth != nil && s.auth.Required && s.requireAdmin(w, r) == nil {
+		return
+	}
+	writeJSON(w, map[string]any{
+		"install":  install.Inspect(s.projectsRoot),
+		"compiler": s.service.CompilerStatus(r.Context()),
+		"can_quit": s.shutdownFn != nil,
+	})
+}
+
+func (s *Server) installDesktop(w http.ResponseWriter, r *http.Request) {
+	if s.auth != nil && s.auth.Required && s.requireAdmin(w, r) == nil {
+		return
+	}
+	receipt, err := install.InstallUserDesktop("")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"receipt":  receipt,
+		"install":  install.Inspect(s.projectsRoot),
+		"compiler": s.service.CompilerStatus(r.Context()),
+	})
+}
+
+func (s *Server) installUninstall(w http.ResponseWriter, r *http.Request) {
+	if s.auth != nil && s.auth.Required && s.requireAdmin(w, r) == nil {
+		return
+	}
+	var opts install.UninstallOptions
+	if err := decode(w, r, &opts); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	receipt, err := install.Uninstall(s.projectsRoot, opts)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"receipt": receipt,
+		"install": install.Inspect(s.projectsRoot),
+	})
+}
+
+func (s *Server) installQuit(w http.ResponseWriter, r *http.Request) {
+	if s.auth != nil && s.auth.Required && s.requireAdmin(w, r) == nil {
+		return
+	}
+	if s.shutdownFn != nil {
+		go s.shutdownFn()
+	}
+	writeJSON(w, map[string]bool{"closing": s.shutdownFn != nil})
 }

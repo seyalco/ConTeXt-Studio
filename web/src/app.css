@@ -2578,3 +2578,271 @@ kbd {
     margin-bottom: var(--sp-2);
   }
 }
+
+
+/* --- Step-by-step Graphical Installer & Uninstaller Wizard --- */
+.installer-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-5);
+  background: var(--cream);
+}
+.installer-window {
+  width: min(940px, 100%);
+  min-height: 600px;
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  overflow: hidden;
+  box-shadow: var(--shadow-modal);
+}
+.installer-rail {
+  background: var(--surface-subtle);
+  border-inline-end: 1px solid var(--line);
+  padding: var(--sp-6) var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+.installer-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+.installer-brand strong {
+  display: block;
+  font-size: var(--fs-md);
+}
+.installer-brand small {
+  color: var(--muted-strong);
+  font-size: var(--fs-xs);
+}
+.installer-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-1);
+  padding: var(--sp-1);
+  background: var(--soft);
+  border-radius: var(--radius-md);
+}
+.installer-mode-tabs button {
+  border: 0;
+  background: transparent;
+  color: var(--muted-strong);
+  padding: var(--sp-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+}
+.installer-mode-tabs button.active {
+  background: var(--paper);
+  color: var(--accent-text);
+  box-shadow: var(--shadow-xs);
+}
+.installer-step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-2);
+}
+.installer-step-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-md);
+  color: var(--muted-strong);
+  font-size: var(--fs-xs);
+}
+.installer-step-list li.is-current {
+  background: var(--selection);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.installer-step-list li.is-done {
+  color: var(--ink);
+}
+.step-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  display: grid;
+  place-items: center;
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  flex: none;
+}
+.installer-step-list li.is-current .step-dot,
+.installer-step-list li.is-done .step-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.installer-rail-footer {
+  margin-top: auto;
+}
+.installer-body {
+  padding: var(--sp-7);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.installer-stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  flex: 1;
+}
+.installer-stage h1 {
+  margin: 0;
+  font: 600 24px Georgia, serif;
+}
+.installer-check-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-3);
+}
+.check-card,
+.installer-info-card {
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-4);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.check-card code,
+.installer-info-card code,
+.installer-option-card code,
+.installer-manifest code {
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.check-card small {
+  color: var(--muted-strong);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.installer-options {
+  display: grid;
+  gap: var(--sp-3);
+}
+.installer-option-card {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: var(--sp-3);
+  align-items: start;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-4);
+  cursor: pointer;
+}
+.installer-option-card.danger-card {
+  border-color: var(--danger-text);
+  background: var(--danger-surface);
+}
+.installer-option-card input[type="checkbox"] {
+  margin-top: 3px;
+}
+.installer-option-card p {
+  margin: var(--sp-1) 0 0;
+}
+.installer-subinput {
+  display: grid;
+  gap: var(--sp-1);
+  margin-top: var(--sp-3);
+  font-size: var(--fs-xs);
+}
+.installer-subinput input {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  padding: var(--sp-2);
+  background: var(--paper);
+  color: var(--ink);
+}
+.installer-manifest {
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--sp-4);
+  display: grid;
+  gap: var(--sp-3);
+}
+.manifest-block ul,
+.installer-manifest ul {
+  margin: var(--sp-2) 0 0;
+  padding-inline-start: var(--sp-5);
+  display: grid;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+}
+.installer-progress-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+.installer-progress-list li {
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  border-radius: var(--radius-md);
+  padding: var(--sp-3) var(--sp-4);
+  display: grid;
+  gap: var(--sp-1);
+}
+.installer-progress-list li.state-done {
+  border-color: var(--accent);
+}
+.installer-progress-list li.state-error {
+  border-color: var(--danger-text);
+  background: var(--danger-surface);
+}
+.installer-progress-list small {
+  color: var(--muted-strong);
+  font-size: var(--fs-xs);
+}
+.installer-confirm-danger {
+  color: var(--danger-text-strong);
+  font-weight: 600;
+  font-size: var(--fs-xs);
+}
+.installer-actions {
+  margin-top: auto;
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.installer-error {
+  margin-bottom: var(--sp-4);
+}
+
+@media (max-width: 768px) {
+  .installer-shell {
+    padding: var(--sp-3);
+  }
+  .installer-window {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: auto;
+  }
+  .installer-rail {
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .installer-check-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .installer-body {
+    padding: var(--sp-5);
+  }
+}

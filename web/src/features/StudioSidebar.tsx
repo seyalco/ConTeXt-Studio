@@ -36,6 +36,7 @@ export function StudioSidebar({
   onMovePage,
   onAddPage,
   onAddEntry,
+  onOpenInstaller,
 }: {
   openOnMobile: boolean;
   onCloseMobile: () => void;
@@ -61,6 +62,7 @@ export function StudioSidebar({
   onMovePage: (index: number, delta: number) => void;
   onAddPage: () => void;
   onAddEntry: (languageID: string) => void;
+  onOpenInstaller?: () => void;
 }) {
   const realms = [
     ["writing", "Writing", "Pages & language entries", "Sections", "▤"],
@@ -290,6 +292,17 @@ export function StudioSidebar({
           >
             Instructions
           </button>
+          {onOpenInstaller && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenInstaller();
+                onCloseMobile();
+              }}
+            >
+              Setup &amp; Uninstall
+            </button>
+          )}
         </div>
       </aside>
     </>

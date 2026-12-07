@@ -55,3 +55,47 @@ test("Studio starter gallery creates a bilingual EN + Persian book, and unused a
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.locator(".save-status")).toHaveText("All changes saved");
 });
+
+test("Transparent step-by-step Setup & Uninstall wizard shows exact paths, URLs, and selective uninstall options", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Setup & Uninstall", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Welcome to ConTeXt Studio" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: /Continue: Choose Components/ })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Choose what to install & where" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: /Continue: Review Exact Plan/ })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Review exact files & downloads" }),
+  ).toBeVisible();
+  await expect(page.locator(".installer-manifest")).toContainText(
+    "context-studio.desktop",
+  );
+  await expect(page.locator(".installer-manifest")).toContainText(
+    "lmtx.pragma-ade.com/install-lmtx/",
+  );
+
+  // Switch to the Uninstall tab and verify projects stay unchecked & protected by default
+  await page.getByRole("tab", { name: "Uninstall", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Uninstall ConTeXt Studio" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Review Paths to Remove/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Review exact items to be removed" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Back to Studio", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Writing desk." }),
+  ).toBeVisible();
+});

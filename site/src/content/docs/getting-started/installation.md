@@ -1,66 +1,73 @@
 ---
 title: Installation & Setup
-description: Install ConTeXt Studio on Linux, macOS, Windows, or a headless server with automatic ConTeXt LMTX provisioning.
+description: Install ConTeXt Studio cleanly using native .deb/.rpm packages, the built-in step-by-step graphical installer & uninstaller, or Docker/Podman Compose — with zero curl|bash scripts.
 ---
 
-**ConTeXt Studio** ships as a single self-contained Go executable with the production React/ProseMirror/CodeMirror interface embedded inside it — **no Node.js runtime is required**.
-
----
-
-## Option 1: One-Line Turnkey Install (Linux)
-
-On Linux (`x86_64` or `arm64`), run the installer script to install `context-studio`, register the desktop launcher icon, and automatically provision standalone ConTeXt LMTX into `~/.local/share/context-studio/lmtx`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/seyalco/ConTeXt-Studio/main/scripts/install.sh | bash
-```
-
-Ensure the lightweight Linux sandbox prerequisites are installed by your OS package manager:
-
-- **Fedora / RHEL:** `sudo dnf install bubblewrap util-linux`
-- **Ubuntu / Debian:** `sudo apt install bubblewrap util-linux`
-- **Arch Linux:** `sudo pacman -S bubblewrap util-linux`
-
-Then launch the studio (from your desktop application menu or terminal):
-
-```bash
-~/.local/bin/context-studio --open
-```
-
-The studio opens at **`http://127.0.0.1:3321`** with the pre-compiled **Editorial Field Guide** showcase already loaded.
+**ConTeXt Studio** ships as native Linux packages (`.deb` and `.rpm`) and a single self-contained Go executable with the full React/ProseMirror/CodeMirror studio embedded inside — **no Node.js runtime and no opaque `curl | bash` scripts**.
 
 ---
 
-## Option 2: Interactive `setup` Wizard & In-App One-Click Installer
+## Option 1: Native Linux Packages (Recommended — `.deb` / `.rpm`)
 
-If you downloaded a release binary directly, run the built-in terminal wizard anytime:
+Download the latest release package and verify its SHA-256 checksum from **[GitHub Releases](https://github.com/seyalco/ConTeXt-Studio/releases/latest)**:
+
+- **Ubuntu / Debian / Mint / Pop!_OS (`.deb`):** Double-click the downloaded `.deb` file in your Software Center, or install from a terminal:
+  ```bash
+  sudo apt install ./context-studio_*_linux_amd64.deb
+  ```
+- **Fedora / RHEL / openSUSE (`.rpm`):** Double-click the downloaded `.rpm` file in GNOME Software / Discover, or install from a terminal:
+  ```bash
+  sudo dnf install ./context-studio-*.x86_64.rpm
+  ```
+
+Why native packages are the cleanest experience:
+- Automatically install the Linux sandbox prerequisites (`bubblewrap` and `util-linux`) via your OS package manager.
+- Add **ConTeXt Studio** to your Applications menu (complete with right-click **Setup & Manage Installation** and **Uninstall ConTeXt Studio** actions).
+- Open straight into the pre-compiled **Editorial Field Guide** showcase with zero setup barrier.
+- Uninstall cleanly in one click from your Software Center (or `sudo apt remove context-studio` / `sudo dnf remove context-studio`).
+
+---
+
+## Option 2: Portable Binary + Step-by-Step Graphical Installer & Uninstaller
+
+Prefer a portable user-space install with zero `sudo`? Download `context-studio-v*-linux-amd64.tar.gz` (or `arm64`) from **[GitHub Releases](https://github.com/seyalco/ConTeXt-Studio/releases/latest)**, extract it, and run:
 
 ```bash
-context-studio setup
+./context-studio installer
 ```
 
-`setup` is idempotent:
-1. Verifies your projects root (`~/Documents/ConTeXt-Studio` by default).
-2. Checks `bwrap`, `prlimit`, `podman`, and any existing `CONTEXT_ROOT`.
-3. Offers to download and configure the official standalone **ConTeXt LMTX** distribution from Pragma ADE automatically.
-4. Runs an isolated PDF smoke test to confirm end-to-end compilation.
+This opens a dedicated, transparent **Step-by-Step Setup & Maintenance Window** (inspired by Linux distribution installers):
 
-Prefer setting up from the browser? Start `context-studio --open`, switch to **Build** (`Outputs`), and click **Download & set up ConTeXt LMTX** to watch live installation progress right inside the UI.
+1. **Welcome & System Check:** Inspects your OS, architecture, sandbox tools (`bwrap`, `prlimit`), existing desktop entry, and ConTeXt LMTX status.
+2. **Choose Components & Paths:** Shows the exact target folders (`~/.local/bin/context-studio`, `~/.local/share/applications/context-studio.desktop`, `~/.local/share/context-studio/lmtx`, and `~/Documents/ConTeXt-Studio`).
+3. **Review Exact Plan:** Displays every local file that will be created and the exact official Pragma ADE download URL (`https://lmtx.pragma-ade.com/install-lmtx/...`) **before a single byte is written**.
+4. **Live Step-by-Step Progress:** Streams live installation output with a Cancel button.
+5. **Complete & Launch:** Displays an itemized receipt of every installed path and opens ConTeXt Studio directly into the Showcase.
+
+### Adding Prerequisites Later from Inside the App
+
+You can also launch `./context-studio --open` immediately without running the installer first. Whenever you are ready to install ConTeXt LMTX or register the desktop launcher, click **Setup & Uninstall** in the bottom-left sidebar of the Studio.
+
+### Complete Graphical Uninstaller
+
+From **Setup & Uninstall → Uninstall** inside the app — or by right-clicking the **ConTeXt Studio** icon in your Applications menu and selecting **Uninstall ConTeXt Studio** (or running `context-studio installer --uninstall`):
+
+- Select exactly what to remove: local executable, Applications shortcut & 7 icons, managed ConTeXt LMTX directory (shows exact disk size), and optionally your projects folder (**unchecked by default with an explicit safety confirmation**).
+- Review the exact paths before removal and receive an itemized receipt once removed.
 
 ---
 
 ## Option 3: Docker / Podman Compose (macOS, Windows & Servers)
 
-On macOS, Windows (Docker Desktop / Podman Desktop), or any Linux server, start the official container stack:
+Download [`compose.yaml`](https://github.com/seyalco/ConTeXt-Studio/blob/main/compose.yaml) from the repository and run:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/seyalco/ConTeXt-Studio/main/compose.yaml
 docker compose up -d
 ```
 
 Open **`http://127.0.0.1:3321`**:
-1. Because containers bind `0.0.0.0` inside the container network, the first visit prompts you to **create your administrator account**.
-2. Open **Build** and click **Download & set up ConTeXt LMTX** (or run `docker compose exec studio context-studio setup --install-lmtx --yes`). Both your projects and the LMTX compiler persist across container upgrades in named volumes (`context-studio-projects` and `context-studio-lmtx`).
+1. On first visit, create your administrator account.
+2. Open **Setup & Uninstall** (or **Build**) to install ConTeXt LMTX step-by-step into the persistent `context-studio-lmtx` named volume.
 
 ---
 
@@ -72,13 +79,7 @@ Requirements: **Go 1.24+** and **Node.js 26+** (build-time only).
 git clone https://github.com/seyalco/ConTeXt-Studio.git
 cd ConTeXt-Studio
 make build
-./bin/context-studio --open
-```
-
-To install the desktop application launcher and icons per-user (`~/.local/bin/context-studio` + `~/.local/share/applications/context-studio.desktop`):
-
-```bash
-make install-desktop
+./bin/context-studio installer
 ```
 
 ---

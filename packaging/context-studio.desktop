@@ -11,3 +11,12 @@ Categories=Office;Publishing;
 Keywords=ConTeXt;typesetting;PDF;book;layout;publishing;studio;
 StartupNotify=true
 StartupWMClass=context-studio
+Actions=Installer;Uninstall;
+
+[Desktop Action Installer]
+Name=Setup & Manage Installation
+Exec=context-studio installer
+
+[Desktop Action Uninstall]
+Name=Uninstall ConTeXt Studio
+Exec=context-studio installer --uninstall

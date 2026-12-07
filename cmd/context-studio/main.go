@@ -58,6 +58,23 @@ func openURL(target string) error {
 	return command.Start()
 }
 
+// openAppWindow opens the graphical installer/uninstaller in a dedicated
+// frameless browser app window when a Chromium-family browser is available,
+// falling back gracefully to the system's default browser.
+func openAppWindow(target string) error {
+	if runtime.GOOS == "linux" {
+		for _, candidate := range []string{"chromium-browser", "chromium", "google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge"} {
+			if path, err := exec.LookPath(candidate); err == nil {
+				cmd := exec.Command(path, "--app="+target, "--window-size=940,780", "--class=context-studio-installer")
+				if cmd.Start() == nil {
+					return nil
+				}
+			}
+		}
+	}
+	return openURL(target)
+}
+
 func isTTY() bool {
 	info, err := os.Stdin.Stat()
 	return err == nil && (info.Mode()&os.ModeCharDevice) != 0
@@ -118,6 +135,7 @@ func runServe(args []string) error {
 	}
 
 	var opts []server.Option
+	opts = append(opts, server.WithProjectsRoot(*projectsDir))
 	if authRequired {
 		tlsOn := cli.Env("CONTEXT_STUDIO_TLS", "CONTEXT_LAB_TLS", "") == "1"
 		layer, err := server.NewAuth(
@@ -177,10 +195,95 @@ func runServe(args []string) error {
 	return nil
 }
 
+func runInstaller(args []string) error {
+	defaultRoot, legacy, err := cli.DefaultProjectsRoot()
+	if err != nil {
+		return err
+	}
+	fs := flag.NewFlagSet("installer", flag.ContinueOnError)
+	projectsDir := fs.String("projects-dir", cli.Env("CONTEXT_STUDIO_PROJECTS", "CONTEXT_LAB_PROJECTS", defaultRoot), "Folder containing independent ConTeXt Studio projects")
+	uninstallTab := fs.Bool("uninstall", false, "Open directly on the Uninstall tab")
+	noOpen := fs.Bool("no-open", false, "Print the graphical installer URL without opening a window")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	// Try the standard port first so clicking "Launch ConTeXt Studio" works smoothly;
+	// fall back to an ephemeral loopback port if Studio is already running.
+	listener, err := net.Listen("tcp", "127.0.0.1:3321")
+	if err != nil {
+		listener, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return err
+		}
+	}
+	defer listener.Close()
+	authority := listener.Addr().String()
+	image := cli.Env("CONTEXT_STUDIO_IMAGE", "CONTEXT_LAB_IMAGE", "")
+	runner := build.NewCompiler(*projectsDir, image)
+	projects, err := app.OpenProjects(*projectsDir, legacy, runner)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	opts := []server.Option{
+		server.WithProjectsRoot(*projectsDir),
+		server.WithShutdown(func() {
+			time.Sleep(250 * time.Millisecond)
+			stop()
+		}),
+	}
+	httpServer := &http.Server{
+		Handler:           server.NewProjects(projects, web.Files(), authority, "", opts...),
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	done := make(chan error, 1)
+	go func() { done <- httpServer.Serve(listener) }()
+
+	view := "installer"
+	if *uninstallTab {
+		view = "uninstall"
+	}
+	page := "http://" + authority + "/?view=" + view
+	log.Printf("ConTeXt Studio Installer: %s", page)
+	if !*noOpen {
+		go func() {
+			time.Sleep(250 * time.Millisecond)
+			if err := openAppWindow(page); err != nil {
+				log.Printf("Cannot open graphical window (%v); open %s in your browser", err, page)
+			}
+		}()
+	}
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err = httpServer.Shutdown(shutdown); err != nil {
+			_ = httpServer.Close()
+		}
+	}
+	return nil
+}
+
 func main() {
 	args := os.Args[1:]
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
 		args = []string{"help"}
+	}
+	if len(args) > 0 && args[0] == "installer" {
+		if err := runInstaller(args[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	if len(args) > 0 && cli.IsSubcommand(args[0]) {
 		defaultRoot, legacy, err := cli.DefaultProjectsRoot()

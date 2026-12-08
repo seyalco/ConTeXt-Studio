@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/seyalco/ConTeXt-Studio/internal/alp"
 	"github.com/seyalco/ConTeXt-Studio/internal/app"
 	"github.com/seyalco/ConTeXt-Studio/internal/install"
 	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
@@ -71,6 +72,9 @@ func New(service *app.Service, assets fs.FS, authority, devOrigin string, opts .
 	mux.HandleFunc("GET /api/assets/{id}", s.asset)
 	mux.HandleFunc("DELETE /api/assets/{id}", s.deleteAsset)
 	mux.HandleFunc("PATCH /api/assets/{id}", s.renameAsset)
+	mux.HandleFunc("GET /api/alp/status", s.alpStatus)
+	mux.HandleFunc("PUT /api/alp/config", s.alpSaveConfig)
+	mux.HandleFunc("POST /api/alp/sync", s.alpSync)
 	mux.HandleFunc("GET /api/export/{id}", s.export)
 	mux.HandleFunc("GET /api/project/{id}", s.project)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -356,7 +360,13 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "A saved workspace revision is required", 400)
 		return
 	}
-	data, err := s.service.Export(r.PathValue("id"), revision)
+	lightweight := r.URL.Query().Get("alp") == "1" || strings.EqualFold(r.URL.Query().Get("alp"), "true")
+	var data []byte
+	if lightweight {
+		data, err = s.service.ExportLightweightALP(r.PathValue("id"), revision)
+	} else {
+		data, err = s.service.Export(r.PathValue("id"), revision)
+	}
 	if errors.Is(err, workspace.ErrConflict) {
 		http.Error(w, err.Error(), 409)
 		return
@@ -365,9 +375,57 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
+	filename := "context-studio-project.zip"
+	if lightweight {
+		filename = "context-studio-alp-git.zip"
+	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="context-studio-project.zip"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	_, _ = w.Write(data)
+}
+
+func (s *Server) alpStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := s.service.ALPStatus()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, status)
+}
+
+func (s *Server) alpSaveConfig(w http.ResponseWriter, r *http.Request) {
+	var cfg alp.Config
+	if err := decode(w, r, &cfg); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	status, err := s.service.SaveALPConfig(cfg)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, status)
+}
+
+func (s *Server) alpSync(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Direction string `json:"direction"`
+	}
+	if r.ContentLength != 0 {
+		if err := decode(w, r, &req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
+	result, status, err := s.service.SyncALP(r.Context(), req.Direction)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"result": result,
+		"status": status,
+	})
 }
 
 func (s *Server) project(w http.ResponseWriter, r *http.Request) {

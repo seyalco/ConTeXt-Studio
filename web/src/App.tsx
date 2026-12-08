@@ -46,6 +46,7 @@ import { PreviewPane } from "./features/PreviewPane";
 import { ConflictModal } from "./features/ConflictModal";
 import { TeamDrawer } from "./features/TeamDrawer";
 import { InstallerWindow } from "./features/InstallerWindow";
+import { AlpSyncPanel } from "./features/AlpSyncPanel";
 import {
   TemplateGallery,
   buildPresetTemplateAndBook,
@@ -92,7 +93,7 @@ const stages: Record<Step, { title: string; description: string }> = {
   metapost: { title: "MetaPost figures", description: "Reusable drawings" },
 };
 
-type WritingTab = "pages" | "references" | "media" | "details" | "fonts";
+type WritingTab = "pages" | "references" | "media" | "details" | "fonts" | "alp";
 
 const uid = () => crypto.randomUUID();
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -551,17 +552,32 @@ export function App() {
     if (template)
       editTemplate({ workflow: template.workflow.filter((x) => x !== s) });
   }
-  async function upload(file: File) {
+  async function uploadToFolder(file: File, targetFolderID: string) {
     if (file.size > 5 * 1024 * 1024)
       throw new Error("Choose a file smaller than 5 MiB.");
     const form = new FormData();
     form.append("file", file);
     const a = await json<Asset>("/api/assets", { method: "POST", body: form });
     setAssets((old) => [...old, a]);
-    if (mode === "assets" && folderID && folderID !== "*")
+    if (targetFolderID && targetFolderID !== "*") {
       editTemplate({
-        asset_folders: { ...template?.asset_folders, [a.id]: folderID },
+        asset_folders: { ...template?.asset_folders, [a.id]: targetFolderID },
       });
+    }
+    setToast(`Uploaded ${a.name} and updated design-log/ ALP ledger.`);
+  }
+  function assignAssetFolder(assetID: string, nextFolderID: string) {
+    if (!template) return;
+    const next = { ...template.asset_folders };
+    if (nextFolderID) next[assetID] = nextFolderID;
+    else delete next[assetID];
+    editTemplate({ asset_folders: next });
+  }
+  async function upload(file: File) {
+    await uploadToFolder(
+      file,
+      mode === "assets" && folderID && folderID !== "*" ? folderID : "",
+    );
   }
   async function deleteAsset(id: string) {
     await json(`/api/assets/${encodeURIComponent(id)}`, payload("DELETE", {}));
@@ -1241,7 +1257,7 @@ export function App() {
                     aria-label="Writing views"
                   >
                     {(mode === "assets"
-                      ? (["media", "fonts", "references"] as const)
+                      ? (["media", "fonts", "alp", "references"] as const)
                       : (["pages", "details"] as const)
                     ).map((t) => (
                       <button
@@ -1257,20 +1273,24 @@ export function App() {
                               ? "Files & media"
                               : t === "fonts"
                                 ? "Fonts"
-                                : "Book & cover details"}
+                                : t === "alp"
+                                  ? "S3 Sync & git alp"
+                                  : "Book & cover details"}
                       </button>
                     ))}
                   </div>
 
-                  {mode === "assets" && tab !== "references" && (
-                    <AssetFolders
-                      template={template}
-                      assets={assets}
-                      selected={folderID}
-                      onSelect={setFolderID}
-                      onChange={editTemplate}
-                    />
-                  )}
+                  {mode === "assets" &&
+                    tab !== "references" &&
+                    tab !== "alp" && (
+                      <AssetFolders
+                        template={template}
+                        assets={assets}
+                        selected={folderID}
+                        onSelect={setFolderID}
+                        onChange={editTemplate}
+                      />
+                    )}
 
                   <div
                     hidden={tab !== "pages"}
@@ -1399,15 +1419,30 @@ export function App() {
                         assets={folderAssets.filter((a) =>
                           a.media_type.startsWith("image/"),
                         )}
+                        template={template}
                         totalCount={assets.length}
                         totalBytes={totalAssetBytes}
                         usedIDs={usedAssetIDs}
                         onUpload={upload}
                         onDelete={deleteAsset}
                         onInsert={insertFigure}
+                        onNotify={setToast}
                         onError={setToast}
                       />
                     </div>
+                  )}
+
+                  {mode === "assets" && tab === "alp" && (
+                    <AlpSyncPanel
+                      template={template}
+                      bookID={book.id}
+                      revision={ws.value?.revision || 0}
+                      onUploadToFolder={uploadToFolder}
+                      onDeleteAsset={deleteAsset}
+                      onAssignFolder={assignAssetFolder}
+                      onNotify={setToast}
+                      onError={setToast}
+                    />
                   )}
 
                   {mode === "assets" && tab === "fonts" && (

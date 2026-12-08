@@ -1,24 +1,29 @@
 import { apiURL } from "./api";
+import { folderPath } from "./AssetFolders";
 import { useState } from "react";
-import type { Asset } from "./types";
+import type { Asset, Template } from "./types";
 
 export function MediaPanel({
   assets,
+  template,
   totalCount,
   totalBytes,
   usedIDs,
   onUpload,
   onDelete,
   onInsert,
+  onNotify,
   onError,
 }: {
   assets: Asset[];
+  template?: Template;
   totalCount?: number;
   totalBytes?: number;
   usedIDs?: Set<string>;
   onUpload: (file: File) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
   onInsert: (asset: Asset, caption: string, width: number) => void;
+  onNotify?: (message: string) => void;
   onError: (message: string) => void;
 }) {
   const [uploading, setUploading] = useState(false);
@@ -36,6 +41,11 @@ export function MediaPanel({
   );
   const asset = assets.find((a) => a.id === selected);
   const selectedInUse = asset ? (usedIDs?.has(asset.id) ?? false) : false;
+  const selectedRelativePath = asset
+    ? template?.asset_folders?.[asset.id]
+      ? `sources/folders/${folderPath(template.folders || [], template.asset_folders[asset.id])}/${asset.id}`
+      : `sources/images/${asset.id}`
+    : "";
   const countLabel = totalCount ?? assets.length;
   const mbUsed = (
     (totalBytes ?? assets.reduce((s, a) => s + a.size, 0)) /
@@ -145,6 +155,24 @@ export function MediaPanel({
               ))}
             </select>
           </label>
+          <div className="alp-path-line">
+            <small>Relative path:</small>
+            <code className="alp-rel-path">{selectedRelativePath}</code>
+            <button
+              type="button"
+              className="button secondary compact"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(selectedRelativePath);
+                  onNotify?.(`Copied ${selectedRelativePath}`);
+                } catch {
+                  onNotify?.(selectedRelativePath);
+                }
+              }}
+            >
+              Copy path
+            </button>
+          </div>
           <div className="actions">
             <button
               className="button primary"

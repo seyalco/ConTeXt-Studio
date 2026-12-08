@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/seyalco/ConTeXt-Studio/internal/alp"
 	"github.com/seyalco/ConTeXt-Studio/internal/build"
 	"github.com/seyalco/ConTeXt-Studio/internal/media"
 	"github.com/seyalco/ConTeXt-Studio/internal/workspace"
@@ -212,11 +213,115 @@ func (s *Service) PDFTarget(id, target, outputID, entryID string, selections ...
 
 func (s *Service) Assets() ([]media.Asset, error) { return s.media.List() }
 func (s *Service) UploadAsset(name string, data []byte) (media.Asset, error) {
-	return s.media.Upload(name, data)
+	asset, err := s.media.Upload(name, data)
+	if err != nil {
+		return media.Asset{}, err
+	}
+	_, _ = s.ALPStatus()
+	return asset, nil
 }
 func (s *Service) Asset(id string) ([]byte, error) { return s.media.Read(id) }
 func (s *Service) RenameAsset(id, name string) (media.Asset, error) {
-	return s.media.Rename(id, name)
+	asset, err := s.media.Rename(id, name)
+	if err != nil {
+		return media.Asset{}, err
+	}
+	_, _ = s.ALPStatus()
+	return asset, nil
+}
+
+// collectALPAssets gathers all project assets with their exact relative `sources/...`
+// paths and usage status for Asset Ledger Protocol (git alp) reconciliation.
+func (s *Service) collectALPAssets() ([]alp.AssetInput, error) {
+	value, err := s.store.Load()
+	if err != nil {
+		return nil, err
+	}
+	assets, err := s.media.List()
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	for _, b := range value.Books {
+		for _, id := range append(workspace.BookFigureIDs(b), b.Images...) {
+			used[id] = true
+		}
+		for _, e := range b.Entries {
+			if e.Cover.ImageID != "" {
+				used[e.Cover.ImageID] = true
+			}
+		}
+	}
+	for _, t := range value.Templates {
+		if t.CoverDefaults.ImageID != "" {
+			used[t.CoverDefaults.ImageID] = true
+		}
+		for _, id := range append(t.Assets, t.Images...) {
+			used[id] = true
+		}
+	}
+
+	// Pick the primary template that maps an asset to a resource folder (or first template).
+	pathFor := func(a media.Asset) string {
+		for _, t := range value.Templates {
+			if t.AssetFolders[a.ID] != "" {
+				return t.AssetPath(a.ID)
+			}
+		}
+		if strings.HasPrefix(a.MediaType, "font/") || strings.HasSuffix(a.ID, ".ttf") || strings.HasSuffix(a.ID, ".otf") {
+			return "sources/fonts/" + a.ID
+		}
+		return "sources/images/" + a.ID
+	}
+
+	inputs := make([]alp.AssetInput, 0, len(assets))
+	for _, a := range assets {
+		data, readErr := s.media.Read(a.ID)
+		if readErr != nil {
+			continue
+		}
+		inputs = append(inputs, alp.AssetInput{
+			ID:           a.ID,
+			Name:         a.Name,
+			MediaType:    a.MediaType,
+			Size:         a.Size,
+			Data:         data,
+			RelativePath: pathFor(a),
+			InUse:        used[a.ID],
+		})
+	}
+	return inputs, nil
+}
+
+// ALPStatus reconciles design-log/ ledgers with the project's assets and returns
+// the current Asset Ledger Protocol (git alp) state, S3 sync config, and tool paths.
+func (s *Service) ALPStatus() (alp.Status, error) {
+	inputs, err := s.collectALPAssets()
+	if err != nil {
+		return alp.Status{}, err
+	}
+	return alp.Reconcile(s.store.Dir(), inputs)
+}
+
+// SaveALPConfig persists .alpconfig (S3 sync endpoint, raw remote, author handle)
+// and updates all design-log/**/*.log ledgers to reflect the new export remote.
+func (s *Service) SaveALPConfig(cfg alp.Config) (alp.Status, error) {
+	if _, err := alp.SaveConfig(s.store.Dir(), cfg); err != nil {
+		return alp.Status{}, err
+	}
+	return s.ALPStatus()
+}
+
+// SyncALP verifies SHA-256 checksums or syncs (pull/push) project binaries with
+// the configured S3 sync address via rclone/HTTPS.
+func (s *Service) SyncALP(ctx context.Context, direction string) (alp.SyncResult, alp.Status, error) {
+	inputs, err := s.collectALPAssets()
+	if err != nil {
+		return alp.SyncResult{}, alp.Status{}, err
+	}
+	res, syncErr := alp.Sync(ctx, s.store.Dir(), direction, inputs)
+	status, _ := s.ALPStatus()
+	return res, status, syncErr
 }
 
 // DeleteAsset removes an unreferenced asset from the project library and detaches
@@ -267,6 +372,9 @@ func (s *Service) DeleteAsset(id string) error {
 	if err := s.media.Delete(id); err != nil {
 		return err
 	}
+	if cfg, _, cfgErr := alp.LoadConfig(s.store.Dir()); cfgErr == nil {
+		alp.RemoveLedgersForID(s.store.Dir(), cfg, id)
+	}
 	if folderChanged {
 		_, _ = s.store.Save(value)
 	}
@@ -275,6 +383,17 @@ func (s *Service) DeleteAsset(id string) error {
 
 // Export and Build consume exactly the same standardized project snapshot.
 func (s *Service) Export(id string, revision uint64) ([]byte, error) {
+	return s.exportArchive(id, revision, false)
+}
+
+// ExportLightweightALP builds a zero-bloat Git-ready ZIP archive containing
+// all ConTeXt sources, .alpconfig, .gitignore, and SHA-256 verified design-log/
+// ledgers — omitting heavy binary files under sources/ so users hydrate them via `git alp sync`.
+func (s *Service) ExportLightweightALP(id string, revision uint64) ([]byte, error) {
+	return s.exportArchive(id, revision, true)
+}
+
+func (s *Service) exportArchive(id string, revision uint64, lightweightALP bool) ([]byte, error) {
 	value, b, t, err := s.findBook(id)
 	if err != nil {
 		return nil, err
@@ -286,11 +405,28 @@ func (s *Service) Export(id string, revision uint64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	alpStatus, _ := s.ALPStatus()
+
 	var buf bytes.Buffer
 	archive := zip.NewWriter(&buf)
-	files := project.Files
+	files := map[string][]byte{}
+	for k, v := range project.Files {
+		if lightweightALP && (strings.HasPrefix(k, "sources/images/") || strings.HasPrefix(k, "sources/fonts/") || strings.HasPrefix(k, "sources/folders/")) {
+			continue
+		}
+		files[k] = v
+	}
 	files["main.tex"] = []byte(project.Main)
-	files["README.txt"] = []byte("ConTeXt Studio component-local project v2\nCompile from the project root: context main.tex\nsetups/: shared design, with tag folders for differences. section/: independent language content. sources/: portable resources. targets/: alternative entry/output wrappers (compile from the root).\n")
+	files[alp.ConfigFileName] = []byte(alp.RenderConfig(alpStatus.Config))
+	files[".gitignore"] = []byte(alp.RenderGitignore(alpStatus.Config))
+	for ledgerPath, ledgerData := range alp.LedgerFiles(s.store.Dir(), alpStatus.Config) {
+		files[ledgerPath] = ledgerData
+	}
+	readme := "ConTeXt Studio component-local project v2 (git alp enabled)\nCompile from the project root: context main.tex\nsetups/: shared design, with tag folders for differences. section/: independent language content. sources/: portable resources. design-log/: Asset Ledger Protocol (git alp) SHA-256 binary ledgers. targets/: alternative entry/output wrappers.\n"
+	if lightweightALP {
+		readme += "\nLightweight ALP Git archive: heavy binaries under sources/ are omitted to keep Git history clean.\nRun `git alp sync` to download & SHA-256-verify binaries from your configured S3 EXPORT_REMOTE before compiling.\n"
+	}
+	files["README.txt"] = []byte(readme)
 	names := make([]string, 0, len(files))
 	for name := range files {
 		names = append(names, name)
@@ -359,18 +495,50 @@ func (s *Service) project(b workspace.Book, t workspace.Template, target string,
 			images[id] = true
 		}
 	}
+	fonts := append([]string{}, t.Assets...)
+	for id := range t.AssetFolders {
+		if strings.HasSuffix(id, ".ttf") || strings.HasSuffix(id, ".otf") {
+			fonts = append(fonts, id)
+		}
+	}
+
+	// Include any uploaded asset whose ID is explicitly referenced inside TeX code
+	// (for example when a user copies a relative `sources/...` path into their source).
+	if allAssets, listErr := s.media.List(); listErr == nil && len(allAssets) > 0 {
+		var texBlob strings.Builder
+		texBlob.WriteString(project.Main)
+		for path, data := range project.Files {
+			if strings.HasSuffix(path, ".tex") {
+				texBlob.WriteByte('\n')
+				texBlob.Write(data)
+			}
+		}
+		combined := texBlob.String()
+		fontSeen := map[string]bool{}
+		for _, id := range fonts {
+			fontSeen[id] = true
+		}
+		for _, a := range allAssets {
+			if !strings.Contains(combined, a.ID) {
+				continue
+			}
+			if strings.HasPrefix(a.MediaType, "font/") || strings.HasSuffix(a.ID, ".ttf") || strings.HasSuffix(a.ID, ".otf") {
+				if !fontSeen[a.ID] {
+					fonts = append(fonts, a.ID)
+					fontSeen[a.ID] = true
+				}
+			} else {
+				images[a.ID] = true
+			}
+		}
+	}
+
 	for id := range images {
 		data, err := s.media.Read(id)
 		if err != nil {
 			return project, fmt.Errorf("image %q is unavailable", id)
 		}
 		project.Files["sources/images/"+id] = data
-	}
-	fonts := append([]string{}, t.Assets...)
-	for id := range t.AssetFolders {
-		if strings.HasSuffix(id, ".ttf") || strings.HasSuffix(id, ".otf") {
-			fonts = append(fonts, id)
-		}
 	}
 	for _, id := range fonts {
 		data, err := s.media.Read(id)
@@ -402,10 +570,18 @@ func (s *Service) ProjectFiles(id, target string) ([]ProjectFile, error) {
 		return nil, err
 	}
 	project.Files["main.tex"] = []byte(project.Main)
+	if alpStatus, alpErr := s.ALPStatus(); alpErr == nil {
+		if alpStatus.Configured || alpStatus.LedgerCount > 0 {
+			project.Files[alp.ConfigFileName] = []byte(alp.RenderConfig(alpStatus.Config))
+			for ledgerPath, ledgerData := range alp.LedgerFiles(s.store.Dir(), alpStatus.Config) {
+				project.Files[ledgerPath] = ledgerData
+			}
+		}
+	}
 	result := []ProjectFile{}
 	for path, data := range project.Files {
 		file := ProjectFile{Path: path, Size: len(data), Kind: "resource"}
-		if strings.HasSuffix(path, ".tex") || strings.HasSuffix(path, ".json") {
+		if strings.HasSuffix(path, ".tex") || strings.HasSuffix(path, ".json") || strings.HasSuffix(path, ".log") || path == alp.ConfigFileName {
 			text := string(data)
 			file.Text = &text
 			file.Kind = "source"

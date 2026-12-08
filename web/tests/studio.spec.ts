@@ -118,3 +118,64 @@ test("Transparent step-by-step Setup & Uninstall wizard shows exact paths, URLs,
     page.getByRole("heading", { name: "Writing desk." }),
   ).toBeVisible();
 });
+
+test("S3 Sync & git alp panel configures S3 remote, uploads to sources/, exposes copyable relative path & ConTeXt snippet, verifies SHA-256, and deletes cleanly", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "New project", exact: true }).click();
+  await page.getByLabel("New project name").fill("ALP S3 Sync test");
+  await page
+    .getByRole("button", { name: "Create project", exact: true })
+    .click();
+
+  const worlds = page.getByRole("navigation", {
+    name: "Workspace",
+    exact: true,
+  });
+  await worlds.getByRole("button", { name: /Assets/ }).click();
+  await page
+    .getByRole("button", { name: "S3 Sync & git alp", exact: true })
+    .click();
+
+  await expect(
+    page.getByRole("heading", { name: "S3 Sync & Binary Asset Ledger" }),
+  ).toBeVisible();
+
+  await page.getByLabel("S3 sync address").fill("s3:my-book-bucket/exported");
+  await page.getByLabel("ALP author handle").fill("@seyalco");
+  await page
+    .getByRole("button", { name: "Save S3 sync address", exact: true })
+    .click();
+  await expect(page.locator(".toast")).toContainText("Saved S3 sync address");
+
+  await page
+    .getByLabel("Upload binary asset to sources", { exact: true })
+    .setInputFiles({
+      name: "alp-diagram.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(pngPixel, "base64"),
+    });
+
+  const row = page
+    .locator(".alp-asset-row")
+    .filter({ hasText: "alp-diagram.png" });
+  await expect(row).toBeVisible();
+  await expect(row.locator(".alp-rel-path")).toContainText("sources/images/");
+  await expect(row.locator(".alp-snippet")).toContainText(
+    "\\externalfigure[sources/images/",
+  );
+  await expect(row).toContainText("s3:my-book-bucket/exported/sources/images/");
+  await expect(row).toContainText("design-log/sources/images/");
+
+  await row.getByRole("button", { name: /Copy relative path/ }).click();
+  await expect(page.locator(".toast")).toContainText("sources/images/");
+
+  await page
+    .getByRole("button", { name: "Verify SHA-256 ledgers", exact: true })
+    .click();
+  await expect(page.locator(".alp-sync-log pre")).toContainText("[OK]");
+
+  await row.getByRole("button", { name: /Delete alp-diagram\.png/ }).click();
+  await expect(row).toHaveCount(0);
+});

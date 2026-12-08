@@ -40,6 +40,10 @@ export default defineConfig({
               label: "Compile Tags & Multilingual RTL",
               slug: "studio/tags-and-multilingual",
             },
+            {
+              label: "S3 Sync & git alp Assets",
+              slug: "studio/assets-and-alp",
+            },
           ],
         },
         {

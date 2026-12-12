@@ -250,6 +250,11 @@ func refreshDesktopCaches(appDir, iconRoot string) {
 	if p, err := exec.LookPath("gtk-update-icon-cache"); err == nil {
 		_ = exec.Command(p, "-f", "-t", iconRoot).Run()
 	}
+	if p, err := exec.LookPath("kbuildsycoca6"); err == nil {
+		_ = exec.Command(p, "--noincremental").Run()
+	} else if p, err := exec.LookPath("kbuildsycoca5"); err == nil {
+		_ = exec.Command(p, "--noincremental").Run()
+	}
 }
 
 // InstallUserDesktop installs the single executable, icons, and freedesktop
@@ -301,8 +306,11 @@ func InstallUserDesktop(execPath string) (Receipt, error) {
 		return receipt, err
 	}
 	// Rewrite every Exec=context-studio line so launcher and right-click actions work
-	// even when ~/.local/bin is not on the display manager PATH.
+	// even when ~/.local/bin is not on the display manager PATH, and point Icon= to the
+	// crisp user-installed 256x256 PNG so KDE/GNOME update immediately without stale caches.
 	rewritten := strings.ReplaceAll(string(desktopRaw), "Exec=context-studio", "Exec="+targetBin)
+	icon256 := filepath.Join(iconRoot, "256x256", "apps", "context-studio.png")
+	rewritten = strings.ReplaceAll(rewritten, "Icon=context-studio", "Icon="+icon256)
 	appDir := filepath.Join(dHome, "applications")
 	if err := os.MkdirAll(appDir, 0755); err != nil {
 		return receipt, err

@@ -61,8 +61,12 @@ else
   chmod 0755 "$BIN_HOME/context-studio"
 fi
 
-# Clean old ConTeXt Lab launcher if upgrading
+# Clean old ConTeXt Lab launcher and legacy icons if upgrading
 rm -f "$LEGACY_DESKTOP"
+rm -f "$ICON_ROOT/scalable/apps/context-lab.svg"
+for size in "${SIZES[@]}"; do
+  rm -f "$ICON_ROOT/${size}x${size}/apps/context-lab.png"
+done
 
 mkdir -p "$ICON_ROOT/scalable/apps"
 cp "$ROOT/packaging/icons/context-studio.svg" "$ICON_ROOT/scalable/apps/context-studio.svg"
@@ -73,7 +77,9 @@ for size in "${SIZES[@]}"; do
 done
 
 mkdir -p "$APP_DIR"
-sed "s|^Exec=context-studio|Exec=$BIN_HOME/context-studio|" \
+sed \
+  -e "s|^Exec=context-studio|Exec=$BIN_HOME/context-studio|" \
+  -e "s|^Icon=context-studio|Icon=$ICON_ROOT/256x256/apps/context-studio.png|" \
   "$ROOT/packaging/context-studio.desktop" > "$DESKTOP"
 chmod 0644 "$DESKTOP"
 
@@ -81,12 +87,18 @@ if command -v desktop-file-validate >/dev/null; then
   desktop-file-validate "$DESKTOP"
 fi
 
+touch "$ICON_ROOT"
 command -v update-desktop-database >/dev/null && update-desktop-database "$APP_DIR" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$ICON_ROOT" 2>/dev/null || true
+if command -v kbuildsycoca6 >/dev/null; then
+  kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+elif command -v kbuildsycoca5 >/dev/null; then
+  kbuildsycoca5 --noincremental >/dev/null 2>&1 || true
+fi
 
 echo "ConTeXt Studio added to your applications:"
 echo "  entry : $DESKTOP"
-echo "  icon  : $ICON_ROOT/scalable/apps/context-studio.svg"
+echo "  icon  : $ICON_ROOT/256x256/apps/context-studio.png"
 echo "  binary: $BIN_HOME/context-studio"
 echo
 echo "Clicking the icon starts the server on http://127.0.0.1:3321 and opens your browser."

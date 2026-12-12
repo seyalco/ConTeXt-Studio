@@ -14,7 +14,7 @@ APP_DIR="$DATA_HOME/applications"
 ICON_ROOT="$DATA_HOME/icons/hicolor"
 DESKTOP="$APP_DIR/context-studio.desktop"
 LEGACY_DESKTOP="$APP_DIR/context-lab.desktop"
-SIZES=(16 32 48 64 128 256)
+SIZES=(16 32 48 64 128 256 512)
 
 uninstall() {
   rm -f "$DESKTOP" "$LEGACY_DESKTOP"
@@ -53,9 +53,13 @@ fi
 
 mkdir -p "$BIN_HOME"
 if [[ "$source_bin" != "$BIN_HOME/context-studio" ]]; then
-  cp "$source_bin" "$BIN_HOME/context-studio"
+  tmp_bin="$BIN_HOME/.context-studio.tmp.$$"
+  cp "$source_bin" "$tmp_bin"
+  chmod 0755 "$tmp_bin"
+  mv -f "$tmp_bin" "$BIN_HOME/context-studio"
+else
+  chmod 0755 "$BIN_HOME/context-studio"
 fi
-chmod 0755 "$BIN_HOME/context-studio"
 
 # Clean old ConTeXt Lab launcher if upgrading
 rm -f "$LEGACY_DESKTOP"

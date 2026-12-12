@@ -371,7 +371,7 @@ export function InstallerWindow({
       <div className="installer-window panel">
         <aside className="installer-rail">
           <div className="installer-brand">
-            <img src="/logo.svg" alt="" width="36" height="36" />
+            <img src="/logo.png" alt="" width="36" height="36" />
             <div>
               <strong>ConTeXt Studio</strong>
               <small>Setup &amp; Maintenance</small>

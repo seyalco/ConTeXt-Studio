@@ -53,7 +53,7 @@ export function StudioTopbar({
         <a className="brand" href="/">
           <img
             className="brand-mark"
-            src="/logo.svg"
+            src="/logo.png"
             alt=""
             width="32"
             height="32"

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="packaging/icons/context-studio-256.png" alt="ConTeXt Studio logo" width="112" height="112" />
+</p>
+
 # ConTeXt Studio
 
 [![CI](https://github.com/seyalco/ConTeXt-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/seyalco/ConTeXt-Studio/actions/workflows/ci.yml)

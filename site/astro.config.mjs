@@ -10,9 +10,9 @@ export default defineConfig({
       description:
         "A turnkey publishing studio, template designer, CLI, and MCP server for deterministic ConTeXt LMTX typesetting.",
       logo: {
-        src: "./src/assets/logo.svg",
+        src: "./src/assets/logo.png",
       },
-      favicon: "/favicon.svg",
+      favicon: "/favicon.png",
       social: [
         {
           icon: "github",

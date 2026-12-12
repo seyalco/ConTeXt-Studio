@@ -17,7 +17,7 @@ import (
 	"github.com/seyalco/ConTeXt-Studio/packaging"
 )
 
-var iconSizes = []string{"16", "32", "48", "64", "128", "256"}
+var iconSizes = []string{"16", "32", "48", "64", "128", "256", "512"}
 
 type Status struct {
 	Platform             string               `json:"platform"`

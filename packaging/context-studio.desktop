@@ -9,7 +9,7 @@ Icon=context-studio
 Terminal=false
 Categories=Office;Publishing;
 Keywords=ConTeXt;typesetting;PDF;book;layout;publishing;studio;
-StartupNotify=true
+StartupNotify=false
 StartupWMClass=context-studio
 Actions=Installer;Uninstall;
 

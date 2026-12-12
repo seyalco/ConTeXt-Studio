@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,21 +42,114 @@ func browseURL(bind string, port int) string {
 	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
 }
 
-func openURL(target string) error {
-	var command *exec.Cmd
+func startBrowserCommand(target string) (*exec.Cmd, error) {
 	switch runtime.GOOS {
 	case "darwin":
-		command = exec.Command("open", target)
+		cmd := exec.Command("open", target)
+		return cmd, cmd.Start()
 	case "windows":
-		command = exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+		cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", target)
+		return cmd, cmd.Start()
 	default:
-		browser, err := exec.LookPath("xdg-open")
-		if err != nil {
-			return err
+		candidates := [][]string{
+			{"xdg-open", target},
+			{"kde-open", target},
+			{"gio", "open", target},
 		}
-		command = exec.Command(browser, target)
+		var lastErr error
+		for _, argv := range candidates {
+			bin, err := exec.LookPath(argv[0])
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			cmd := exec.Command(bin, argv[1:]...)
+			if err := cmd.Start(); err == nil {
+				return cmd, nil
+			} else {
+				lastErr = err
+			}
+		}
+		if lastErr == nil {
+			lastErr = errors.New("no desktop URL opener found (xdg-open, kde-open, gio)")
+		}
+		return nil, lastErr
 	}
-	return command.Start()
+}
+
+func openURL(target string) error {
+	_, err := startBrowserCommand(target)
+	return err
+}
+
+// openURLAndWait starts the browser opener and waits briefly so desktop helpers
+// like xdg-open / kde-open finish handing off the URL before this process exits.
+func openURLAndWait(target string) error {
+	cmd, err := startBrowserCommand(target)
+	if err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(2 * time.Second):
+		// Opener stayed alive (e.g. launched a fresh browser directly); detach cleanly.
+		return nil
+	}
+}
+
+// probeRunningStudio checks whether a ConTeXt Studio instance is already
+// listening at baseURL by querying GET /api/health.
+func probeRunningStudio(baseURL string) bool {
+	client := &http.Client{Timeout: 1500 * time.Millisecond}
+	resp, err := client.Get(strings.TrimRight(baseURL, "/") + "/api/health")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var payload struct {
+		Status string `json:"status"`
+		App    string `json:"app"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return false
+	}
+	return payload.Status == "ok" && (payload.App == "" || payload.App == "context-studio")
+}
+
+// listenForServe binds bind:port, or when openBrowser is enabled on loopback:
+//   - detects an already-running ConTeXt Studio instance (returning alreadyRunning=true),
+//   - or falls back to an ephemeral loopback port if an unrelated app holds the default port.
+func listenForServe(bind string, port int, openBrowser, customPort bool) (listener net.Listener, actualAuthority string, actualPort int, alreadyRunning bool, err error) {
+	authority := net.JoinHostPort(bind, strconv.Itoa(port))
+	ln, listenErr := net.Listen("tcp", authority)
+	if listenErr == nil {
+		return ln, authority, port, false, nil
+	}
+	if !openBrowser || !isLoopback(bind) {
+		return nil, "", 0, false, listenErr
+	}
+	if probeRunningStudio(browseURL(bind, port)) {
+		return nil, authority, port, true, nil
+	}
+	if customPort {
+		return nil, "", 0, false, listenErr
+	}
+	fallback, fbErr := net.Listen("tcp", net.JoinHostPort(bind, "0"))
+	if fbErr != nil {
+		return nil, "", 0, false, listenErr
+	}
+	tcpAddr, ok := fallback.Addr().(*net.TCPAddr)
+	if !ok {
+		_ = fallback.Close()
+		return nil, "", 0, false, listenErr
+	}
+	return fallback, net.JoinHostPort(bind, strconv.Itoa(tcpAddr.Port)), tcpAddr.Port, false, nil
 }
 
 // openAppWindow opens the graphical installer/uninstaller in a dedicated
@@ -104,6 +198,7 @@ func runServe(args []string) error {
 		return err
 	}
 	openBrowser := *openFlag
+	customPort := strings.TrimSpace(os.Getenv("CONTEXT_STUDIO_PORT")) != "" || strings.TrimSpace(os.Getenv("CONTEXT_LAB_PORT")) != ""
 	portStr := cli.Env("CONTEXT_STUDIO_PORT", "CONTEXT_LAB_PORT", "3321")
 	port, err := strconv.Atoi(portStr)
 	if err != nil || port < 1 || port > 65535 {
@@ -116,11 +211,19 @@ func runServe(args []string) error {
 	exposed := !isLoopback(bind)
 	authEnv := cli.Env("CONTEXT_STUDIO_AUTH", "CONTEXT_LAB_AUTH", "")
 	authRequired := exposed || authEnv == "1"
-	authority := net.JoinHostPort(bind, strconv.Itoa(port))
-	listener, err := net.Listen("tcp", authority)
+	listener, authority, actualPort, alreadyRunning, err := listenForServe(bind, port, openBrowser, customPort)
 	if err != nil {
 		return err
 	}
+	if alreadyRunning {
+		page := browseURL(bind, actualPort)
+		log.Printf("ConTeXt Studio is already running at %s; opening browser", page)
+		if err := openURLAndWait(page); err != nil {
+			return fmt.Errorf("ConTeXt Studio is already running at %s, but cannot open browser: %w", page, err)
+		}
+		return nil
+	}
+	port = actualPort
 	defer listener.Close()
 
 	image := cli.Env("CONTEXT_STUDIO_IMAGE", "CONTEXT_LAB_IMAGE", "")
